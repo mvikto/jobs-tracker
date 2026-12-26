@@ -108,7 +108,7 @@ const price = (p: [number, number]) =>
         <Input
             v-if="custom"
             v-model="model"
-            class="font-mono text-xs"
+            class="font-mono"
             placeholder="claude-…"
         />
         <p v-if="chosen?.deprecated" class="text-xs text-warning">

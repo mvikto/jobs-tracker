@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3';
 import { ExternalLink } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import CopyValue from '@/components/CopyValue.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -32,18 +32,19 @@ const steps = [
 ];
 const last = steps.length - 1;
 
-const firstStep = (): number => {
+const firstStep = (saved = 1): number => {
     if (props.clientId && props.hasClientSecret) {
         return last;
     }
     if (!props.projectId) {
         return 0;
     }
-    const saved = Number(localStorage.getItem(STORAGE_KEY));
-
     return Number.isInteger(saved) && saved >= 1 && saved < last ? saved : 1;
 };
 const step = ref(firstStep());
+onMounted(
+    () => (step.value = firstStep(Number(localStorage.getItem(STORAGE_KEY)))),
+);
 watch(step, (s) => localStorage.setItem(STORAGE_KEY, String(s)));
 
 const console_ = (path: string) =>
@@ -320,7 +321,7 @@ const clientReady = computed(() => !!props.clientId && props.hasClientSecret);
                 </li>
             </ol>
             <form class="grid gap-3" @submit.prevent="saveClient">
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="google_client_id">Client ID</Label>
                     <Input
                         id="google_client_id"
@@ -330,7 +331,7 @@ const clientReady = computed(() => !!props.clientId && props.hasClientSecret);
                     />
                     <InputError :message="clientForm.errors.google_client_id" />
                 </div>
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="google_client_secret">Client secret</Label>
                     <Input
                         id="google_client_secret"

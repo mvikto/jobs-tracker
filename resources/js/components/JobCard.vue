@@ -2,8 +2,10 @@
 import { Link, router } from '@inertiajs/vue3';
 import { Check, Undo2, X, Zap } from '@lucide/vue';
 import { Badge } from '@/components/ui/badge';
+import { useActivity } from '@/composables/useActivity';
 import HighlightText from '@/components/HighlightText.vue';
 import StepPicker from '@/components/StepPicker.vue';
+import { eligibilityHint, fitHint, HINTS, remoteHint } from '@/lib/chipHints';
 import {
     eligibilityClass,
     reasonClass,
@@ -21,6 +23,14 @@ export type JobCardData = {
     source?: string | null;
     eligibility: string | null;
     fit_score: number | null;
+    /** How the score came about (App\Assessment\FitScore). */
+    fit?: {
+        source: string;
+        missing_must: number;
+        cap: number | null;
+        domain_bonus: number;
+        red_flag_penalty: number;
+    } | null;
     remote_policy_type: string | null;
     assessment_status: string | null;
     days_in_stage: number;
@@ -54,6 +64,7 @@ defineProps<{
     stage?: string;
 }>();
 
+const { paused } = useActivity();
 const label = (v: string) => v.replaceAll('_', ' ');
 const post = (route: { url: string; method: 'post' }) =>
     router.visit(route, { preserveScroll: true });
@@ -99,57 +110,95 @@ const post = (route: { url: string; method: 'post' }) =>
                 v-if="card.eligibility"
                 :class="eligibilityClass[card.eligibility]"
                 data-test="verdict"
+                :data-hint="eligibilityHint(card)"
+                :aria-description="eligibilityHint(card)"
                 >{{ label(card.eligibility) }}</Badge
             >
             <Badge
-                v-else-if="card.assessment_status === 'failed'"
+                v-if="card.eligibility && card.assessment_status === 'queued'"
+                variant="secondary"
+                :data-hint="HINTS.checkingAgain"
+                :aria-description="HINTS.checkingAgain"
+                >{{ paused ? 're-check paused' : 'checking again…' }}</Badge
+            >
+            <Badge
+                v-if="card.assessment_status === 'failed'"
                 variant="destructive"
+                :data-hint="HINTS.failed"
+                :aria-description="HINTS.failed"
                 >check failed</Badge
             >
             <Badge
-                v-else-if="card.assessment_status === 'queued'"
+                v-else-if="
+                    !card.eligibility && card.assessment_status === 'queued'
+                "
                 variant="secondary"
-                >assessing…</Badge
+                :data-hint="paused ? HINTS.assessingPaused : HINTS.assessing"
+                :aria-description="
+                    paused ? HINTS.assessingPaused : HINTS.assessing
+                "
+                >{{ paused ? 'waits: AI paused' : 'assessing…' }}</Badge
             >
             <Badge
-                v-else-if="card.assessment_status === 'waiting'"
+                v-else-if="
+                    !card.eligibility && card.assessment_status === 'waiting'
+                "
                 variant="secondary"
+                :data-hint="HINTS.waiting"
+                :aria-description="HINTS.waiting"
                 >waiting for Claude Code</Badge
             >
-            <Badge v-if="card.fit_score !== null" variant="outline"
+            <Badge
+                v-if="card.fit_score !== null"
+                variant="outline"
+                :data-hint="fitHint(card)"
+                :aria-description="fitHint(card)"
                 >fit {{ card.fit_score }}</Badge
             >
-            <Badge v-if="card.remote_policy_type" variant="outline">{{
-                label(card.remote_policy_type)
-            }}</Badge>
+            <Badge
+                v-if="card.remote_policy_type"
+                variant="outline"
+                :data-hint="remoteHint(card)"
+                :aria-description="remoteHint(card)"
+                >{{ label(card.remote_policy_type) }}</Badge
+            >
             <Badge
                 v-if="
                     card.distance_km !== null && card.distance_km !== undefined
                 "
                 variant="outline"
+                :data-hint="HINTS.distance"
+                :aria-description="HINTS.distance"
                 >{{ card.distance_km }} km</Badge
             >
             <Badge
                 v-if="card.priority"
                 variant="outline"
                 class="border-primary text-primary"
-                title="In one of your priority countries"
+                :data-hint="HINTS.priority"
+                :aria-description="HINTS.priority"
                 >priority</Badge
             >
             <Badge
                 v-if="card.outside_hours"
                 variant="outline"
                 class="border-warning/60 text-warning"
-                title="Working hours outside your timezone window"
+                :data-hint="HINTS.outsideHours"
+                :aria-description="HINTS.outsideHours"
                 >outside hours</Badge
             >
-            <Badge v-if="card.posting_closed" variant="destructive"
+            <Badge
+                v-if="card.posting_closed"
+                variant="destructive"
+                :data-hint="HINTS.postingClosed"
+                :aria-description="HINTS.postingClosed"
                 >posting closed</Badge
             >
             <Badge
                 v-if="card.reply === 'review'"
                 class="bg-primary text-primary-foreground"
-                title="Claude read a reply and suggests a stage change"
+                :data-hint="HINTS.replyReview"
+                :aria-description="HINTS.replyReview"
                 data-test="reply-badge"
                 >reply: review</Badge
             >
@@ -157,7 +206,8 @@ const post = (route: { url: string; method: 'post' }) =>
                 v-else-if="card.reply === 'waiting'"
                 variant="outline"
                 class="border-warning/60 text-warning"
-                title="An email that names this company, not read by Claude yet"
+                :data-hint="HINTS.replyWaiting"
+                :aria-description="HINTS.replyWaiting"
                 data-test="reply-badge"
                 >reply found</Badge
             >
@@ -204,7 +254,9 @@ const post = (route: { url: string; method: 'post' }) =>
             </button>
         </div>
         <div class="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-            <span>{{ card.days_in_stage }}d in stage</span>
+            <span :data-hint="HINTS.days" :aria-description="HINTS.days"
+                >{{ card.days_in_stage }}d in stage</span
+            >
             <template v-if="card.auto_move">
                 <span
                     class="ml-auto inline-flex items-center gap-0.5 text-primary"

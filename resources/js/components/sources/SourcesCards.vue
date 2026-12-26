@@ -45,7 +45,6 @@ const host = (url: string) => new URL(url).host.replace(/^www\./, '');
                     'flex flex-col gap-4 rounded-2xl border bg-card p-5',
                     'shadow-sm transition-shadow hover:shadow-md',
                     {
-                        'opacity-70': !b.enabled,
                         'border-danger/50': health(b) === 'error',
                         'border-primary/50 ring-1 ring-primary/20':
                             health(b) === 'fresh',
@@ -57,6 +56,7 @@ const host = (url: string) => new URL(url).host.replace(/^www\./, '');
                         :board-key="b.key"
                         :name="b.name"
                         size="size-12"
+                        :class="{ 'opacity-60 grayscale': !b.enabled }"
                     />
                     <div class="min-w-0 flex-1">
                         <h3 class="text-lg leading-tight font-semibold">

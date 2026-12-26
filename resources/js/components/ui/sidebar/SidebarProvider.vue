@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { HTMLAttributes, Ref } from "vue"
-import { defaultDocument, useEventListener, useMediaQuery, useVModel } from "@vueuse/core"
+import { defaultDocument, useEventListener, useMediaQuery, useMounted, useVModel } from "@vueuse/core"
 import { TooltipProvider } from "reka-ui"
-import { computed, ref } from "vue"
+import { computed, onBeforeUnmount, ref } from "vue"
 import { cn } from "@/lib/utils"
 import { provideSidebarContext, SIDEBAR_COOKIE_MAX_AGE, SIDEBAR_COOKIE_NAME, SIDEBAR_KEYBOARD_SHORTCUT, SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON } from "./utils"
 
@@ -19,7 +19,10 @@ const emits = defineEmits<{
   "update:open": [open: boolean]
 }>()
 
-const isMobile = useMediaQuery("(max-width: 768px)")
+// The server does not know the screen, so the page starts as on a desktop and switches once it is up.
+const mounted = useMounted()
+const small = useMediaQuery("(max-width: 768px)")
+const isMobile = computed(() => mounted.value && small.value)
 const openMobile = ref(false)
 
 const open = useVModel(props, "open", emits, {
@@ -54,7 +57,31 @@ useEventListener("keydown", (event: KeyboardEvent) => {
 // This makes it easier to style the sidebar with Tailwind classes.
 const state = computed(() => open.value ? "expanded" : "collapsed")
 
+// "open" means pinned. An unpinned panel hides at the left edge and peeks out over the page while the pointer is on
+// it, the keyboard is in it, or one of its menus is open. The short delays keep it from flickering.
+const hovered = ref(false)
+const focused = ref(false)
+const held = ref(false)
+const peek = computed(() => !open.value && !isMobile.value && (hovered.value || focused.value || held.value))
+
+let timer: ReturnType<typeof setTimeout> | undefined
+function hoverPanel(on: boolean) {
+  clearTimeout(timer)
+  timer = setTimeout(() => (hovered.value = on), on ? 60 : 220)
+}
+onBeforeUnmount(() => clearTimeout(timer))
+
+useEventListener("keydown", (event: KeyboardEvent) => {
+  if (event.key === "Escape" && peek.value && !held.value) {
+    hovered.value = focused.value = false
+  }
+})
+
 provideSidebarContext({
+  peek,
+  hoverPanel,
+  focusPanel: on => (focused.value = on),
+  holdPanel: on => (held.value = on),
   state,
   open,
   setOpen,

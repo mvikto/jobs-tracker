@@ -6,9 +6,12 @@ import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import KeywordInput from '@/components/KeywordInput.vue';
 import type { KeywordOption } from '@/components/KeywordInput.vue';
+import ProgressBar from '@/components/ProgressBar.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { useActivity, useActivityReload } from '@/composables/useActivity';
 import { index as cvIndex, show as showCv } from '@/routes/cv';
 import { edit, suggestKeywords, update } from '@/routes/job-profile';
 
@@ -94,6 +97,9 @@ const routeLabels: Record<string, string> = {
 };
 const workModes = ['remote', 'hybrid', 'onsite'];
 
+// Claude's reading of the CV shows up on its own; what is typed in the form stays as it is.
+const { task } = useActivity();
+useActivityReload({ only: ['profile'] });
 const joined = (list: string[]) => (list ?? []).join(', ');
 const p = props.profile;
 
@@ -144,7 +150,8 @@ const addKeyword = (skill: string) => {
 };
 
 // What Claude read out of the CV, offered for the fields it can fill. Only differing values are shown.
-const details = p.active_cv?.details ?? null;
+const cv = computed(() => props.profile.active_cv);
+const details = computed(() => cv.value?.details ?? null);
 type Field =
     | 'residence_country'
     | 'home_city'
@@ -160,47 +167,56 @@ const suggestionLabels: Record<Field, string> = {
     seniority: 'Seniority',
     target_roles: 'Target roles',
 };
-const suggested: Partial<Record<Field, string>> = details
-    ? {
-          residence_country: details.residence.country ?? '',
-          home_city: details.residence.city ?? '',
-          timezone: details.timezone ?? '',
-          languages: details.languages
-              .map((l) => (l.level ? `${l.language} ${l.level}` : l.language))
-              .join(', '),
-          seniority: details.seniority ?? '',
-          target_roles: details.target_roles.join(', '),
-      }
-    : {};
+const suggested = computed<Partial<Record<Field, string>>>(() => {
+    const d = details.value;
+    if (!d) return {};
+    return {
+        residence_country: d.residence.country ?? '',
+        home_city: d.residence.city ?? '',
+        timezone: d.timezone ?? '',
+        languages: d.languages
+            .map((l) => (l.level ? `${l.language} ${l.level}` : l.language))
+            .join(', '),
+        seniority: d.seniority ?? '',
+        target_roles: d.target_roles.join(', '),
+    };
+});
 const suggestions = computed(() =>
-    (Object.keys(suggested) as Field[])
-        .filter((f) => suggested[f] && suggested[f] !== String(form[f] ?? ''))
+    (Object.keys(suggested.value) as Field[])
+        .filter(
+            (f) =>
+                suggested.value[f] &&
+                suggested.value[f] !== String(form[f] ?? ''),
+        )
         .map((f) => ({
             field: f,
             label: suggestionLabels[f],
-            value: suggested[f]!,
+            value: suggested.value[f]!,
         })),
 );
-const useSuggestion = (field: Field) => (form[field] = suggested[field] ?? '');
+const useSuggestion = (field: Field) =>
+    (form[field] = suggested.value[field] ?? '');
 const useAllSuggestions = () =>
     suggestions.value.forEach((s) => useSuggestion(s.field));
 
 // A CV read before details existed has skill names only.
-const cvSkills: CvSkill[] =
-    details?.skills ??
-    (p.active_cv?.skills ?? []).map((name) => ({
-        name,
-        category: 'skills',
-        level: 'working' as const,
-        years: null,
-        evidence: null,
-    }));
+const cvSkills = computed<CvSkill[]>(
+    () =>
+        details.value?.skills ??
+        (cv.value?.skills ?? []).map((name) => ({
+            name,
+            category: 'skills',
+            level: 'working' as const,
+            years: null,
+            evidence: null,
+        })),
+);
 const levelOrder = { core: 0, working: 1, familiar: 2 };
 
 // Skills grouped by category, core ones first.
 const skillGroups = computed(() => {
     const groups: Record<string, CvSkill[]> = {};
-    for (const s of cvSkills) (groups[s.category] ??= []).push(s);
+    for (const s of cvSkills.value) (groups[s.category] ??= []).push(s);
     return Object.entries(groups).map(([category, list]) => ({
         category,
         skills: [...list].sort(
@@ -242,7 +258,7 @@ const mustHaveOptions = computed(() => {
             note: s.reason,
             group: 'Claude suggests',
         })),
-        ...[...cvSkills]
+        ...[...cvSkills.value]
             .filter((s) => !broad.has(s.name.toLowerCase()))
             .sort((a, b) => levelOrder[a.level] - levelOrder[b.level])
             .map((s) => ({
@@ -311,8 +327,6 @@ const submit = () =>
         }))
         .submit(update());
 
-const textarea =
-    'w-full rounded-md border border-input bg-card px-3 py-2 text-sm shadow-xs focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 const err = (key: string) => (form.errors as Record<string, string>)[key];
 </script>
 
@@ -320,7 +334,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
     <Head title="Job profile" />
 
     <form
-        class="mx-auto flex max-w-3xl flex-col gap-8 p-4"
+        class="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4"
         @submit.prevent="submit"
     >
         <Heading
@@ -329,7 +343,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
         />
 
         <section class="grid gap-4 sm:grid-cols-2">
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="residence_country"
                     >Country of residence (2-letter code)</Label
                 >
@@ -341,7 +355,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                 />
                 <InputError :message="form.errors.residence_country" />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="citizenships"
                     >Citizenships (codes, comma-separated)</Label
                 >
@@ -354,7 +368,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     :message="form.errors.citizenships || err('citizenships.0')"
                 />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="timezone">Timezone</Label>
                 <Input
                     id="timezone"
@@ -363,7 +377,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                 />
                 <InputError :message="form.errors.timezone" />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="relocation_countries"
                     >Would relocate to (codes)</Label
                 >
@@ -417,9 +431,9 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                 </p>
             </div>
             <div class="grid gap-4 sm:grid-cols-2">
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label>Work modes you want</Label>
-                    <div class="flex gap-4">
+                    <div class="flex h-9 items-center gap-4">
                         <label
                             v-for="mode in workModes"
                             :key="mode"
@@ -435,7 +449,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     </div>
                     <InputError :message="err('work_modes.0')" />
                 </div>
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="home_city"
                         >Home city, and how far you commute</Label
                     >
@@ -447,7 +461,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                         />
                         <Input
                             v-model="form.commute_radius_km"
-                            class="w-20"
+                            class="w-20 shrink-0"
                             type="number"
                             min="0"
                             max="500"
@@ -463,7 +477,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                         "
                     />
                 </div>
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="target_regions"
                         >Target regions for remote jobs</Label
                     >
@@ -479,7 +493,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     </p>
                     <InputError :message="err('target_regions.0')" />
                 </div>
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="priority_countries">Rank first (codes)</Label>
                     <Input
                         id="priority_countries"
@@ -504,7 +518,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                         <span class="text-sm">±</span>
                         <Input
                             v-model="form.tz_window_hours"
-                            class="w-20"
+                            class="w-20 shrink-0"
                             type="number"
                             min="0"
                             max="12"
@@ -529,7 +543,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
         </section>
 
         <section class="grid gap-4 sm:grid-cols-2">
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="languages">Languages and level</Label>
                 <Input
                     id="languages"
@@ -537,7 +551,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     placeholder="English C1, Romanian native"
                 />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="seniority">Seniority</Label>
                 <Input
                     id="seniority"
@@ -545,7 +559,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     placeholder="senior"
                 />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="min_salary">Minimum salary (per month)</Label>
                 <div class="flex gap-2">
                     <Input
@@ -556,7 +570,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     />
                     <Input
                         v-model="form.salary_currency"
-                        class="w-24"
+                        class="w-24 shrink-0"
                         placeholder="EUR"
                         maxlength="3"
                     />
@@ -567,7 +581,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     "
                 />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="target_roles">Target roles</Label>
                 <Input
                     id="target_roles"
@@ -575,7 +589,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     placeholder="Senior PHP / Laravel developer"
                 />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="must_have_keywords">Must-have keywords</Label>
                 <KeywordInput
                     id="must_have_keywords"
@@ -649,7 +663,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     </Button>
                 </div>
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="must_not_keywords">Must-not keywords</Label>
                 <KeywordInput
                     id="must_not_keywords"
@@ -687,32 +701,28 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
             </div>
         </section>
 
-        <div class="grid gap-2">
+        <div class="grid content-start gap-2">
             <Label for="dealbreakers">Dealbreakers</Label>
-            <textarea
+            <Textarea
                 id="dealbreakers"
                 v-model="form.dealbreakers"
                 rows="2"
-                :class="textarea"
                 placeholder="No gambling or crypto, no agency reposts"
             />
         </div>
 
-        <section
-            v-if="p.active_cv"
-            class="grid gap-3 rounded-lg border bg-card p-4"
-        >
+        <section v-if="cv" class="grid gap-3 rounded-lg border bg-card p-4">
             <div class="flex items-baseline justify-between gap-4">
                 <h2 class="text-sm font-medium">From your CV</h2>
                 <Link
-                    :href="showCv(p.active_cv.id)"
+                    :href="showCv(cv.id)"
                     class="text-xs text-muted-foreground underline"
-                    >v{{ p.active_cv.number }} · edit</Link
+                    >v{{ cv.number }} · edit</Link
                 >
             </div>
 
             <div v-if="suggestions.length" class="grid gap-2">
-                <div class="flex items-baseline justify-between gap-4">
+                <div class="flex items-center justify-between gap-4">
                     <p class="text-xs text-muted-foreground">
                         Claude read these from your CV. Use them, check them,
                         then save.
@@ -823,20 +833,29 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                 <code class="font-mono">/mcp__jobs-tracker__extract-cv</code>
                 (checking jobs does it too).
             </p>
+            <div
+                v-else-if="task('cv')"
+                class="grid gap-2 text-sm text-muted-foreground"
+            >
+                <p>Claude is reading your CV. The result appears by itself.</p>
+                <ProgressBar
+                    :percent="null"
+                    label="Claude is reading your CV"
+                />
+            </div>
             <p v-else class="text-sm text-muted-foreground">
-                Claude is extracting them; reload in a moment. (Needs an API key
-                in Settings → Claude.)
+                Claude has not read this CV yet. It needs an API key in Settings
+                → Claude, and AI use must not be paused.
             </p>
         </section>
 
-        <div class="grid gap-2">
+        <div class="grid content-start gap-2">
             <Label>CV</Label>
             <p class="text-sm">
-                <template v-if="p.active_cv">
+                <template v-if="cv">
                     Claude reads
-                    <Link :href="showCv(p.active_cv.id)" class="underline"
-                        >v{{ p.active_cv.number }} ·
-                        {{ p.active_cv.label }}</Link
+                    <Link :href="showCv(cv.id)" class="underline"
+                        >v{{ cv.number }} · {{ cv.label }}</Link
                     >.
                 </template>
                 <template v-else>No CV yet.</template>

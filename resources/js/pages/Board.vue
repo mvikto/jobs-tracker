@@ -1,9 +1,19 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
-import { Info } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { Info, Plus } from '@lucide/vue';
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    ref,
+    useTemplateRef,
+    watch,
+} from 'vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import BoardSearch from '@/components/BoardSearch.vue';
+import RecheckJobs from '@/components/RecheckJobs.vue';
+import type { RecheckSummary } from '@/components/RecheckJobs.vue';
 import JobCard from '@/components/JobCard.vue';
 import type { JobCardData } from '@/components/JobCard.vue';
 import { Button } from '@/components/ui/button';
@@ -21,7 +31,10 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { useActivityReload } from '@/composables/useActivity';
+import { rememberBoard, takeReturnSpot } from '@/lib/boardReturn';
 import { activeClauses, highlightTerms, search } from '@/lib/boardSearch';
+import { scrollPageTo } from '@/lib/pageScroll';
 import { reasonLabel, STAGES } from '@/lib/stages';
 import { board } from '@/routes';
 import { create, override, stage } from '@/routes/jobs';
@@ -31,6 +44,7 @@ const props = defineProps<{
     lanes?: Record<string, JobCardData[]>;
     skipped?: JobCardData[];
     skipped_count?: number;
+    recheck?: RecheckSummary;
     closedReasons: string[];
 }>();
 
@@ -51,9 +65,11 @@ watch(
 // Search: cards that do not match are only hidden, never taken out of the lanes, so the drag library's
 // indexes (onAdd) stay right while a search is on. The query lives in ?q= so a reload keeps it.
 const urlQuery = () =>
-    typeof window === 'undefined'
-        ? ''
-        : (new URLSearchParams(window.location.search).get('q') ?? '');
+    new URLSearchParams(
+        typeof window === 'undefined'
+            ? (usePage().url.split('?')[1] ?? '')
+            : window.location.search,
+    ).get('q') ?? '';
 const query = ref(urlQuery());
 watch(query, (q) => {
     const url = new URL(window.location.href);
@@ -83,7 +99,27 @@ const marks = computed(() =>
         : undefined,
 );
 
+// "Back" on a job returns to this list as it was: same search, same scroll position.
+const lanesBox = useTemplateRef('lanesBox');
+const stopRemembering = router.on('start', () =>
+    rememberBoard(
+        lanesBox.value?.scrollLeft ?? 0,
+        lanesBox.value?.scrollTop ?? 0,
+    ),
+);
+onBeforeUnmount(stopRemembering);
+onMounted(async () => {
+    const spot = takeReturnSpot();
+    if (!spot) return;
+    await nextTick();
+    lanesBox.value?.scrollTo(spot.x, spot.laneY ?? 0);
+    scrollPageTo(spot.y);
+});
+
 const closing = ref<number | null>(null);
+// New verdicts show up on their own, but never while a card is being dragged or waits for its reason.
+const dragging = ref(false);
+useActivityReload({ hold: () => dragging.value || closing.value !== null });
 const recordFact = ref<Record<number, boolean>>({});
 
 const moveTo = (id: number, to: string, closedReason?: string) =>
@@ -125,8 +161,8 @@ const restore = (id: number) =>
 <template>
     <Head title="Board" />
 
-    <div class="flex h-full flex-col gap-4 p-4">
-        <div class="flex items-center gap-3">
+    <div class="flex h-full flex-col gap-4 p-4" data-slot="board-page">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 class="text-lg font-semibold">
                 {{ view === 'skipped' ? 'Auto-skipped jobs' : 'Board' }}
             </h1>
@@ -143,9 +179,12 @@ const restore = (id: number) =>
                 class="text-sm text-muted-foreground hover:underline"
                 >Back to board</Link
             >
-            <Button as-child size="sm" class="ml-auto">
-                <Link :href="create()">Add job</Link>
-            </Button>
+            <div class="ml-auto flex items-center gap-2">
+                <RecheckJobs v-if="recheck" :recheck="recheck" />
+                <Button as-child size="sm" variant="outline">
+                    <Link :href="create()"><Plus />Add job</Link>
+                </Button>
+            </div>
         </div>
 
         <BoardSearch v-if="view === 'board'" v-model="query" :cards="cards">
@@ -164,13 +203,16 @@ const restore = (id: number) =>
 
         <div
             v-if="view === 'board'"
-            class="flex flex-1 gap-3 overflow-x-auto pb-2"
+            ref="lanesBox"
+            data-slot="lanes"
+            class="grid flex-1 auto-cols-[16rem] grid-flow-col grid-rows-[auto] gap-3 overflow-x-auto pb-2"
         >
             <section
                 v-for="{ key, title, hint } in STAGES"
                 :key="key"
+                data-slot="lane"
                 :data-test="`lane-${key}`"
-                class="flex w-64 shrink-0 flex-col gap-2 rounded-lg bg-muted/50 p-2"
+                class="flex min-w-0 flex-col gap-2 rounded-lg bg-muted/50 p-2"
             >
                 <h2 class="flex items-center gap-1 px-1 text-sm font-medium">
                     {{ title }}
@@ -204,6 +246,8 @@ const restore = (id: number) =>
                     group="jobs"
                     :animation="150"
                     class="flex min-h-24 flex-1 flex-col gap-2"
+                    @start="dragging = true"
+                    @end="dragging = false"
                     @add="(e: { newIndex?: number }) => onAdd(key, e)"
                 >
                     <JobCard

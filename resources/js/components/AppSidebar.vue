@@ -5,8 +5,10 @@ import {
     FolderGit2,
     LayoutGrid,
     Mail,
-    Radar,
+    Pin,
+    PinOff,
     Plus,
+    Radar,
     UserRound,
 } from '@lucide/vue';
 import { computed } from 'vue';
@@ -14,6 +16,7 @@ import AppLogo from '@/components/AppLogo.vue';
 import NavFooter from '@/components/NavFooter.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
+import { Button } from '@/components/ui/button';
 import {
     Sidebar,
     SidebarContent,
@@ -22,6 +25,7 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
+    useSidebar,
 } from '@/components/ui/sidebar';
 import { board, dashboard } from '@/routes';
 import { index as cvIndex } from '@/routes/cv';
@@ -32,6 +36,7 @@ import { edit as editJobProfile } from '@/routes/job-profile';
 import type { NavItem } from '@/types';
 
 const page = usePage();
+const { open: pinned, isMobile, setOpen } = useSidebar();
 
 const mainNavItems = computed<NavItem[]>(() => [
     {
@@ -77,15 +82,37 @@ const footerNavItems: NavItem[] = [
 </script>
 
 <template>
-    <Sidebar collapsible="icon" variant="inset">
+    <Sidebar collapsible="offcanvas" variant="inset">
         <SidebarHeader>
             <SidebarMenu>
-                <SidebarMenuItem>
-                    <SidebarMenuButton size="lg" as-child>
+                <SidebarMenuItem class="flex items-center gap-1">
+                    <SidebarMenuButton size="lg" as-child class="min-w-0">
                         <Link :href="dashboard()">
                             <AppLogo />
                         </Link>
                     </SidebarMenuButton>
+                    <Button
+                        v-if="!isMobile"
+                        variant="ghost"
+                        size="icon-sm"
+                        class="shrink-0 text-sidebar-foreground/80 hover:bg-sidebar-accent"
+                        :aria-pressed="pinned"
+                        :title="
+                            pinned
+                                ? 'Unpin: hide the panel until you point at the left edge'
+                                : 'Pin: keep the panel open'
+                        "
+                        :aria-label="
+                            pinned
+                                ? 'Unpin the side panel'
+                                : 'Pin the side panel'
+                        "
+                        data-test="pin-panel"
+                        @click="setOpen(!pinned)"
+                    >
+                        <PinOff v-if="pinned" />
+                        <Pin v-else />
+                    </Button>
                 </SidebarMenuItem>
             </SidebarMenu>
         </SidebarHeader>

@@ -72,12 +72,12 @@ const stats = computed(() => [
                         : 'bg-primary/5'
                 "
             >
-                <component :is="s.icon" class="size-5 shrink-0 opacity-80" />
+                <component :is="s.icon" class="size-5 shrink-0" />
                 <div>
                     <dd class="text-2xl leading-none font-bold tabular-nums">
                         {{ s.value }}
                     </dd>
-                    <dt class="mt-1 text-xs opacity-80">{{ s.label }}</dt>
+                    <dt class="mt-1 text-xs">{{ s.label }}</dt>
                 </div>
             </div>
         </dl>

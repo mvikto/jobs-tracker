@@ -9,6 +9,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { HINTS } from '@/lib/chipHints';
 import { STEPS, stepLabel } from '@/lib/stages';
 import { step as setStep } from '@/routes/jobs';
 
@@ -33,6 +34,7 @@ const pick = (step: string | null) =>
                     ? 'border-primary/40 bg-primary/10 text-primary'
                     : 'border-dashed text-muted-foreground hover:text-foreground'
             "
+            :data-hint="HINTS.step"
             data-test="step-picker"
             @pointerdown.stop
         >

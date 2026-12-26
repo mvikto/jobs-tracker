@@ -4,6 +4,7 @@ import { computed, ref } from 'vue';
 import CvPreview from '@/components/CvPreview.vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
+import ProgressBar from '@/components/ProgressBar.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,8 +12,10 @@ import {
     CollapsibleContent,
     CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import { FileInput } from '@/components/ui/file-input';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { activate, file, index, preview, show, store } from '@/routes/cv';
 
 type Version = {
@@ -53,7 +56,6 @@ const intro =
     'the timeline of a job records which version you sent.';
 const showForm = ref(props.versions.length === 0);
 const source = ref<'file' | 'text'>('file');
-const fileInput = ref<HTMLInputElement | null>(null);
 const form = useForm<{
     file: File | null;
     text: string;
@@ -62,8 +64,6 @@ const form = useForm<{
     activate: boolean;
 }>({ file: null, text: '', label: '', notes: '', activate: true });
 
-const pickFile = (e: Event) =>
-    (form.file = (e.target as HTMLInputElement).files?.[0] ?? null);
 const submit = () =>
     form
         .transform((data) => ({
@@ -76,7 +76,6 @@ const submit = () =>
             onSuccess: () => {
                 form.reset();
                 showForm.value = false;
-                if (fileInput.value) fileInput.value.value = '';
             },
         });
 
@@ -84,8 +83,6 @@ const accept = props.extensions.map((e) => `.${e}`).join(',');
 const date = (v: string) => new Date(v).toLocaleDateString();
 const makeActive = (v: Version) =>
     router.post(activate(v.id).url, {}, { preserveScroll: true });
-const textarea =
-    'w-full rounded-md border border-input bg-card px-3 py-2 text-sm shadow-xs focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 const tab = (on: boolean) =>
     on
         ? 'rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground'
@@ -95,9 +92,13 @@ const tab = (on: boolean) =>
 <template>
     <Head title="CV" />
 
-    <div class="mx-auto flex w-full max-w-4xl flex-col gap-8 p-4">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-            <Heading title="CV versions" :description="intro" />
+    <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4">
+        <div class="flex items-start justify-between gap-4">
+            <Heading
+                title="CV versions"
+                :description="intro"
+                class="max-w-2xl min-w-0"
+            />
             <Button v-if="!showForm" @click="showForm = true"
                 >New version</Button
             >
@@ -128,18 +129,11 @@ const tab = (on: boolean) =>
                 </div>
             </div>
 
-            <div v-if="source === 'file'" class="grid gap-2">
+            <div v-if="source === 'file'" class="grid content-start gap-2">
                 <Label for="cv-file"
                     >CV file ({{ extensions.join(', ') }}, max 10 MB)</Label
                 >
-                <input
-                    id="cv-file"
-                    ref="fileInput"
-                    type="file"
-                    :accept="accept"
-                    class="text-sm"
-                    @change="pickFile"
-                />
+                <FileInput id="cv-file" v-model="form.file" :accept="accept" />
                 <p class="text-xs text-muted-foreground">
                     The text is extracted for Claude and the file is kept as you
                     uploaded it. A scanned PDF has no text: paste it instead.
@@ -147,19 +141,14 @@ const tab = (on: boolean) =>
                 </p>
                 <InputError :message="form.errors.file" />
             </div>
-            <div v-else class="grid gap-2">
+            <div v-else class="grid content-start gap-2">
                 <Label for="cv-text">CV text or Markdown</Label>
-                <textarea
-                    id="cv-text"
-                    v-model="form.text"
-                    rows="12"
-                    :class="textarea"
-                />
+                <Textarea id="cv-text" v-model="form.text" rows="12" />
                 <InputError :message="form.errors.text" />
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2">
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="cv-label">Label</Label>
                     <Input
                         id="cv-label"
@@ -168,7 +157,7 @@ const tab = (on: boolean) =>
                     />
                     <InputError :message="form.errors.label" />
                 </div>
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="cv-notes">What changed</Label>
                     <Input
                         id="cv-notes"
@@ -182,8 +171,19 @@ const tab = (on: boolean) =>
                 <input v-model="form.activate" type="checkbox" />
                 Make it the active CV (the one Claude judges jobs against)
             </label>
+            <ProgressBar
+                v-if="form.processing"
+                :percent="
+                    form.progress?.percentage && form.progress.percentage < 100
+                        ? form.progress.percentage
+                        : null
+                "
+                label="Saving the CV"
+            />
             <div class="flex gap-2">
-                <Button :disabled="form.processing">Save version</Button>
+                <Button :disabled="form.processing">{{
+                    form.processing ? 'Saving…' : 'Save version'
+                }}</Button>
                 <Button
                     v-if="versions.length"
                     type="button"

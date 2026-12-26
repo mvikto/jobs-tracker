@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import AiUseButton from '@/components/AiUseButton.vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import ModelPicker from '@/components/ModelPicker.vue';
@@ -8,6 +9,7 @@ import type { ClaudeModel } from '@/components/ModelPicker.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useActivity } from '@/composables/useActivity';
 import {
     checkWaiting,
     edit,
@@ -34,6 +36,8 @@ const props = defineProps<{
 defineOptions({
     layout: { breadcrumbs: [{ title: 'Claude settings', href: edit() }] },
 });
+
+const { paused } = useActivity();
 
 const form = useForm({
     claude_api_key: '',
@@ -95,6 +99,25 @@ const submit = () =>
             description="Claude reads every job and judges whether you can be hired for it and how well it fits."
         />
 
+        <section
+            class="flex items-start justify-between gap-4 rounded-md border p-4 text-sm"
+            :class="paused ? 'border-warning/50 bg-warning-soft' : 'bg-card'"
+        >
+            <div>
+                <h3 class="font-medium">
+                    {{ paused ? 'AI use is paused' : 'AI use is on' }}
+                </h3>
+                <p class="mt-1 text-muted-foreground">
+                    {{
+                        paused
+                            ? 'No Claude tokens are spent. New jobs and replies wait until you resume.'
+                            : 'Stops job checks, replies and CV reading. A check already running finishes.'
+                    }}
+                </p>
+            </div>
+            <AiUseButton class="shrink-0" />
+        </section>
+
         <form class="space-y-6" @submit.prevent="submit">
             <fieldset class="grid gap-2">
                 <legend class="mb-2 text-sm font-medium">
@@ -110,7 +133,7 @@ const submit = () =>
                         type="radio"
                         name="assessment_mode"
                         :value="m.value"
-                        class="mt-1"
+                        class="mt-0.5"
                     />
                     <span>
                         <span class="font-medium">{{ m.title }}</span>
@@ -124,7 +147,7 @@ const submit = () =>
 
             <div
                 v-if="form.assessment_mode === 'claude_code'"
-                class="grid gap-3 rounded-md bg-muted p-4 text-sm"
+                class="grid gap-3 rounded-md border bg-card p-4 text-sm"
             >
                 <label class="flex items-start gap-2">
                     <input
@@ -140,12 +163,12 @@ const submit = () =>
                         ></span
                     >
                 </label>
-                <div class="grid gap-1">
+                <div class="grid content-start gap-2">
                     <Label for="claude_cli_path">Claude Code program</Label>
                     <Input
                         id="claude_cli_path"
                         v-model="form.claude_cli_path"
-                        class="bg-background font-mono text-xs"
+                        class="font-mono"
                         :placeholder="claudeCli ?? '/path/to/claude'"
                     />
                     <p
@@ -176,7 +199,7 @@ const submit = () =>
                 </p>
                 <div class="flex items-start gap-2">
                     <code
-                        class="flex-1 rounded bg-background px-2 py-1 font-mono text-xs break-all"
+                        class="flex-1 rounded-md bg-muted px-3 py-2 font-mono text-xs break-all"
                         >{{ mcpCommand }}</code
                     >
                     <Button
@@ -205,7 +228,7 @@ const submit = () =>
                 API when you save with a key.
             </p>
 
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="claude_api_key">API key</Label>
                 <Input
                     id="claude_api_key"
@@ -224,7 +247,7 @@ const submit = () =>
                 </p>
                 <InputError :message="form.errors.claude_api_key" />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="default_model">Model for every job</Label>
                 <ModelPicker
                     id="default_model"
@@ -234,7 +257,7 @@ const submit = () =>
                 />
                 <InputError :message="form.errors.default_model" />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="recheck_model">Model for "re-check"</Label>
                 <ModelPicker
                     id="recheck_model"
@@ -244,7 +267,7 @@ const submit = () =>
                 />
                 <InputError :message="form.errors.recheck_model" />
             </div>
-            <p class="-mt-3 text-xs text-muted-foreground">
+            <p class="-mt-4 text-xs text-muted-foreground">
                 <template v-if="models.live"
                     >Anthropic's current list for your API key, refreshed daily.
                     <button
@@ -262,7 +285,7 @@ const submit = () =>
                     itself.</template
                 >
             </p>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="max_assessments_per_day"
                     >Maximum assessments per day</Label
                 >

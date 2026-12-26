@@ -48,6 +48,7 @@ const { isCurrentOrParentUrl } = useCurrentUrl();
         <Heading
             title="Settings"
             description="Manage your profile and account settings"
+            class="mb-6"
         />
 
         <div class="flex flex-col lg:flex-row lg:space-x-12">

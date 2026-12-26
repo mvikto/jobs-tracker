@@ -48,7 +48,8 @@ class HandleInertiaRequests extends Middleware
             // What runs in the background, and whether AI use is paused.
             // Also with partial reloads: it carries the version that the page's data belongs to.
             'activity' => Inertia::always(fn () => $request->user() === null ? null : BackgroundActivity::current()),
-            'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+            // Pinned open. Not pinned (the default): the side panel comes out when the pointer is at the left edge.
+            'sidebarOpen' => $request->cookie('sidebar_state') === 'true',
         ];
     }
 }

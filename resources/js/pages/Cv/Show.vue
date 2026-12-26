@@ -1,13 +1,30 @@
 <script setup lang="ts">
-import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import {
+    Head,
+    Link,
+    router,
+    setLayoutProps,
+    useForm,
+    usePage,
+} from '@inertiajs/vue3';
+import { ChevronLeft, ChevronRight, LayoutGrid, UserRound } from '@lucide/vue';
 import { diffWordsWithSpace } from 'diff';
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import CvPreview from '@/components/CvPreview.vue';
 import InputError from '@/components/InputError.vue';
+import PinnedBar from '@/components/PinnedBar.vue';
+import RecheckJobs from '@/components/RecheckJobs.vue';
+import type { RecheckSummary } from '@/components/RecheckJobs.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
+import { useInView } from '@/composables/useInView';
+import { useActivityReload } from '@/composables/useActivity';
+import { board } from '@/routes';
+import { edit as editJobProfile } from '@/routes/job-profile';
 import { show as showJob } from '@/routes/jobs';
 import { activate, destroy, file, index, show, update } from '@/routes/cv';
 
@@ -25,6 +42,7 @@ const props = defineProps<{
         preview: 'pdf' | 'docx' | null;
     };
     versions: Ref[];
+    recheck: RecheckSummary | null;
     compare: (Ref & { text: string }) | null;
     sent: {
         job_id: number;
@@ -37,6 +55,24 @@ const props = defineProps<{
 defineOptions({
     layout: { breadcrumbs: [{ title: 'CV', href: index() }] },
 });
+
+onMounted(() =>
+    setLayoutProps({
+        breadcrumbs: [
+            { title: 'CV', href: index() },
+            { title: `Version ${props.version.number}`, href: '' },
+        ],
+    }),
+);
+
+// The bar stays in view above a long preview. Versions come newest first.
+const titleVisible = useInView(useTemplateRef<HTMLElement>('title'));
+const place = computed(() =>
+    props.versions.findIndex((v) => v.id === props.version.id),
+);
+const older = computed(() => props.versions[place.value + 1]);
+const newer = computed(() => props.versions[place.value - 1]);
+useActivityReload({ only: ['version', 'recheck'] }); // skills show up once Claude has read the CV
 
 const date = (v: string) => new Date(v).toLocaleDateString();
 const errors = computed(() => usePage().props.errors as Record<string, string>);
@@ -84,17 +120,52 @@ const remove = () => {
         router.delete(destroy(props.version.id).url);
     }
 };
-const field =
-    'w-full rounded-md border border-input bg-card px-3 py-2 text-sm shadow-xs focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 </script>
 
 <template>
     <Head :title="`CV v${version.number}`" />
 
+    <PinnedBar
+        :back-url="index().url"
+        back-label="All CV versions"
+        :show-title="!titleVisible"
+    >
+        <template #title>
+            <span class="font-medium">v{{ version.number }}</span>
+            <span class="text-muted-foreground"> · {{ version.label }}</span>
+        </template>
+        <nav
+            v-if="versions.length > 1"
+            class="flex shrink-0 gap-1"
+            aria-label="Other CV versions"
+        >
+            <Button
+                :as="older ? Link : 'button'"
+                :href="older ? show(older.id).url : undefined"
+                :disabled="!older"
+                variant="outline"
+                size="sm"
+                :title="older ? `Older: ${older.label}` : 'This is the oldest'"
+                ><ChevronLeft />{{
+                    older ? `v${older.number}` : 'Oldest'
+                }}</Button
+            >
+            <Button
+                :as="newer ? Link : 'button'"
+                :href="newer ? show(newer.id).url : undefined"
+                :disabled="!newer"
+                variant="outline"
+                size="sm"
+                :title="newer ? `Newer: ${newer.label}` : 'This is the newest'"
+                >{{ newer ? `v${newer.number}` : 'Newest' }}<ChevronRight
+            /></Button>
+        </nav>
+    </PinnedBar>
+
     <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4">
         <header class="flex flex-wrap items-start justify-between gap-4">
-            <div>
-                <h1 class="text-xl font-semibold">
+            <div class="min-w-0 flex-1">
+                <h1 ref="title" class="text-xl font-semibold">
                     v{{ version.number }} · {{ version.label }}
                     <Badge v-if="version.is_active" class="ml-2 align-middle"
                         >Active</Badge
@@ -149,24 +220,48 @@ const field =
         </header>
         <InputError :message="errors.version" />
 
+        <section
+            v-if="recheck && !editing"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm"
+        >
+            <p class="min-w-0 flex-1 basis-60">
+                Claude judges jobs against this version.
+                <template v-if="recheck.outdated"
+                    >{{ recheck.outdated }} of {{ recheck.total }} jobs on the
+                    board were not checked with it yet.</template
+                >
+            </p>
+            <div class="flex flex-wrap gap-2">
+                <RecheckJobs v-if="recheck.outdated" :recheck="recheck" />
+                <Button as-child size="sm" variant="outline"
+                    ><Link :href="editJobProfile()"
+                        ><UserRound />Job profile</Link
+                    ></Button
+                >
+                <Button as-child size="sm" variant="outline"
+                    ><Link :href="board()"><LayoutGrid />Board</Link></Button
+                >
+            </div>
+        </section>
+
         <form
             v-if="editing"
             class="grid gap-4 rounded-lg border bg-card p-4"
             @submit.prevent="save"
         >
             <div class="grid gap-4 sm:grid-cols-2">
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="label">Label</Label>
                     <Input id="label" v-model="form.label" />
                     <InputError :message="form.errors.label" />
                 </div>
-                <div class="grid gap-2">
+                <div class="grid content-start gap-2">
                     <Label for="notes">What changed</Label>
                     <Input id="notes" v-model="form.notes" />
                     <InputError :message="form.errors.notes" />
                 </div>
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="skills">Skills (comma-separated)</Label>
                 <Input id="skills" v-model="form.skills" />
                 <p class="text-xs text-muted-foreground">
@@ -175,18 +270,18 @@ const field =
                 </p>
                 <InputError :message="form.errors.skills" />
             </div>
-            <div class="grid gap-2">
+            <div class="grid content-start gap-2">
                 <Label for="text">Text Claude reads</Label>
                 <p class="text-xs text-muted-foreground">
                     Fix extraction glitches here. For a new version of your CV,
                     upload it as a new version instead, so the history stays
                     true.
                 </p>
-                <textarea
+                <Textarea
                     id="text"
                     v-model="form.text"
                     rows="24"
-                    :class="[field, 'font-mono']"
+                    class="font-mono"
                 />
                 <InputError :message="form.errors.text" />
             </div>
@@ -204,10 +299,10 @@ const field =
         <template v-else>
             <div class="flex items-center gap-2 text-sm">
                 <Label for="compare">Compare with</Label>
-                <select
+                <NativeSelect
                     id="compare"
                     v-model="compareId"
-                    class="rounded-md border border-input bg-card px-2 py-1"
+                    class="max-w-xs"
                     @change="pickCompare"
                 >
                     <option value="">—</option>
@@ -218,7 +313,7 @@ const field =
                     >
                         v{{ v.number }} · {{ v.label }}
                     </option>
-                </select>
+                </NativeSelect>
             </div>
 
             <section v-if="diff" class="rounded-lg border bg-card p-4">

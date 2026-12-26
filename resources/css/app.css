@@ -180,6 +180,29 @@
     --sidebar-ring: oklch(0.7 0.08 189);
 }
 
+/* The part of a progress bar that moves while there is no percentage to show. */
+.progress-sweep {
+    width: 35%;
+    animation: progress-sweep 1.6s ease-in-out infinite;
+}
+
+@keyframes progress-sweep {
+    from {
+        left: -35%;
+    }
+    to {
+        left: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress-sweep {
+        width: 100%;
+        opacity: 0.6;
+        animation: none;
+    }
+}
+
 @layer base {
     * {
         @apply border-border outline-ring/50;
@@ -187,5 +210,38 @@
 
     body {
         @apply bg-background text-foreground accent-primary;
+    }
+
+    /* Native ticks sit on the same grid as the text beside them on every page. */
+    input[type='checkbox'],
+    input[type='radio'] {
+        @apply size-4 shrink-0;
+    }
+
+    ::selection {
+        background: var(--selection, var(--primary));
+        color: var(--selection-text, var(--primary-foreground));
+    }
+
+    /* A plain surface on a filled one, such as a light button in a strip, has the usual highlight again. */
+    .bg-background,
+    .bg-card,
+    .bg-popover,
+    .bg-secondary {
+        --selection: var(--primary);
+        --selection-text: var(--primary-foreground);
+    }
+
+    /* On a filled colour that highlight could not be told from the ground, so its two colours swap. */
+    .bg-primary,
+    .bg-sidebar-primary,
+    .bg-info,
+    .bg-success,
+    .bg-warning,
+    .bg-warning\!,
+    .bg-danger,
+    .bg-destructive {
+        --selection: var(--primary-foreground);
+        --selection-text: var(--primary);
     }
 }

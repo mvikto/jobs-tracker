@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { router, usePoll } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import { Clock, Sparkles } from '@lucide/vue';
-import { computed, watch } from 'vue';
+import { computed } from 'vue';
 import CopyValue from '@/components/CopyValue.vue';
+import ProgressBar from '@/components/ProgressBar.vue';
 import CompanyAvatar from '@/components/replies/CompanyAvatar.vue';
 import JobLink from '@/components/replies/JobLink.vue';
 import OpenInMail from '@/components/replies/OpenInMail.vue';
@@ -20,10 +21,6 @@ const props = defineProps<{
 
 const running = computed(() => props.replies.some((r) => r.running));
 const plural = (n: number) => (n === 1 ? 'email' : 'emails');
-
-// Reload every 3 s while Claude reads them, so the verdicts show up on their own.
-const poll = usePoll(3000, {}, { autoStart: false, keepAlive: false });
-watch(running, (on) => (on ? poll.start() : poll.stop()), { immediate: true });
 
 const sortNow = () => router.post(sort().url, {}, { preserveScroll: true });
 </script>
@@ -83,6 +80,11 @@ const sortNow = () => router.post(sort().url, {}, { preserveScroll: true });
                     <OpenInMail :reply="r" compact />
                 </li>
             </ul>
+            <ProgressBar
+                v-if="running"
+                :percent="null"
+                label="Claude is reading the replies"
+            />
             <p v-if="running" class="text-muted-foreground">
                 It usually takes a minute or two. The result appears here on its
                 own.

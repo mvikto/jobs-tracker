@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { Head, router, usePoll } from '@inertiajs/vue3';
+import { Head, router } from '@inertiajs/vue3';
 import { LayoutDashboard, LayoutGrid, List } from '@lucide/vue';
-import { ref, watch } from 'vue';
+import { useLocalStorage } from '@vueuse/core';
+import { computed, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import Heading from '@/components/Heading.vue';
 import SourcesCards from '@/components/sources/SourcesCards.vue';
 import SourcesList from '@/components/sources/SourcesList.vue';
 import SourcesOverview from '@/components/sources/SourcesOverview.vue';
+import { useActivityReload } from '@/composables/useActivity';
 import type { SourcesProps } from '@/composables/useSources';
 import { active } from '@/composables/useSources';
 import { board as boardPage } from '@/routes';
@@ -33,24 +35,16 @@ const layouts = [
     },
 ] as const;
 type LayoutKey = (typeof layouts)[number]['key'];
-const LAYOUT_KEY = 'sources-layout';
-const stored = localStorage.getItem(LAYOUT_KEY);
-const layout = ref<LayoutKey>(
-    layouts.find((l) => l.key === stored)?.key ?? 'cards',
-);
-watch(layout, (l) => localStorage.setItem(LAYOUT_KEY, l));
+const stored = useLocalStorage<string>('sources-layout', 'cards', {
+    initOnMounted: true,
+});
+const layout = computed<LayoutKey>({
+    get: () => layouts.find((l) => l.key === stored.value)?.key ?? 'cards',
+    set: (key) => (stored.value = key),
+});
 
-// Reload only the boards every 1.5 s while one is fetching; stop when all are idle.
-const poll = usePoll(
-    1500,
-    { only: ['boards'] },
-    { autoStart: false, keepAlive: false },
-);
-watch(
-    () => props.boards.some(active),
-    (fetching) => (fetching ? poll.start() : poll.stop()),
-    { immediate: true },
-);
+// The progress itself comes with the activity check (BoardProgress); the boards reload when one starts or ends.
+useActivityReload({ only: ['boards'] });
 
 // A board that just finished gets a toast with its result.
 watch(

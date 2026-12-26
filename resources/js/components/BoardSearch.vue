@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, ChevronDown, Search, X } from '@lucide/vue';
-import { useEventListener } from '@vueuse/core';
+import { defaultDocument, useEventListener } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -64,7 +64,7 @@ const onKeydown = (e: KeyboardEvent) => {
 };
 
 // "/" anywhere on the page jumps to the search box, as on GitHub.
-useEventListener(document, 'keydown', (e: KeyboardEvent) => {
+useEventListener(defaultDocument, 'keydown', (e: KeyboardEvent) => {
     const t = e.target as HTMLElement;
     if (
         e.key !== '/' ||
