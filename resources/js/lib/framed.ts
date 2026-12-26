@@ -21,7 +21,7 @@ export type DesktopMessage =
     /** From the desktop: Clippy changed how pages look or work. */
     | { kind: 'changes' }
     /** From Clippy, to the page in front: do this once. */
-    | { kind: 'run'; change: Pick<PageChange, 'title' | 'js'> }
+    | { kind: 'run'; change: Pick<PageChange, 'title' | 'js' | 'overlay'> }
     /** From Settings, to the desktop: play this saved effect. */
     | { kind: 'start'; id: number; event: string };
 

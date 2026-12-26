@@ -11,6 +11,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { plural } from '@/lib/plural';
 import { recheck as recheckBoard } from '@/routes/board';
 
 export type RecheckSummary = {
@@ -29,7 +30,7 @@ const props = defineProps<{ recheck: RecheckSummary }>();
 const open = ref(false);
 const starting = ref(false);
 const scope = ref<'outdated' | 'all'>('outdated');
-const jobs = (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`;
+const jobs = (n: number) => plural(n, 'job');
 
 const ask = () => {
     scope.value = props.recheck.outdated ? 'outdated' : 'all';
@@ -139,8 +140,13 @@ const start = () =>
                 Model: {{ recheck.model }}.
                 <template v-if="tomorrow"
                     >Your daily limit leaves room for
-                    {{ recheck.left_today }} today; the other
-                    {{ tomorrow }} follow tomorrow.</template
+                    {{ recheck.left_today || 'no more' }} today;
+                    {{
+                        recheck.left_today
+                            ? `the other ${tomorrow} follow`
+                            : 'they follow'
+                    }}
+                    tomorrow.</template
                 >
                 The old verdicts stay visible until the new ones are in.
             </p>

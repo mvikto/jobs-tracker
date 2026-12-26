@@ -9,7 +9,9 @@ import {
 } from '@inertiajs/vue3';
 import { ChevronLeft, ChevronRight, LayoutGrid, UserRound } from '@lucide/vue';
 import { diffWordsWithSpace } from 'diff';
-import { computed, onMounted, ref, useTemplateRef } from 'vue';
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
+import CvUnread from '@/components/CvUnread.vue';
+import type { Unread } from '@/components/CvUnread.vue';
 import CvPreview from '@/components/CvPreview.vue';
 import InputError from '@/components/InputError.vue';
 import PinnedBar from '@/components/PinnedBar.vue';
@@ -23,6 +25,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useInView } from '@/composables/useInView';
 import { useActivityReload } from '@/composables/useActivity';
+import { plural } from '@/lib/plural';
 import { board } from '@/routes';
 import { edit as editJobProfile } from '@/routes/job-profile';
 import { show as showJob } from '@/routes/jobs';
@@ -40,6 +43,7 @@ const props = defineProps<{
         is_active: boolean;
         has_file: boolean;
         preview: 'pdf' | 'docx' | null;
+        unread: Unread | null;
     };
     versions: Ref[];
     recheck: RecheckSummary | null;
@@ -101,12 +105,26 @@ const diff = computed(() => {
 });
 
 const editing = ref(false);
-const form = useForm({
+const saved = () => ({
     label: props.version.label,
     notes: props.version.notes ?? '',
     text: props.version.text,
     skills: (props.version.skills ?? []).join(', '),
 });
+const form = useForm(saved());
+const startEditing = () => {
+    form.defaults(saved()); // Claude may have read the skills since the page was opened
+    form.reset();
+    form.clearErrors();
+    editing.value = true;
+};
+// Read while the form was open: what the owner did not touch stays as Claude found it.
+watch(
+    () => props.version.skills,
+    () => {
+        if (editing.value && !form.skills) form.skills = saved().skills;
+    },
+);
 const save = () =>
     form.submit(update(props.version.id), {
         preserveScroll: true,
@@ -165,7 +183,7 @@ const remove = () => {
     <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4">
         <header class="flex flex-wrap items-start justify-between gap-4">
             <div class="min-w-0 flex-1">
-                <h1 ref="title" class="text-xl font-semibold">
+                <h1 ref="title" class="text-xl font-semibold wrap-anywhere">
                     v{{ version.number }} · {{ version.label }}
                     <Badge v-if="version.is_active" class="ml-2 align-middle"
                         >Active</Badge
@@ -173,8 +191,13 @@ const remove = () => {
                 </h1>
                 <p class="text-sm text-muted-foreground">
                     Added {{ date(version.created_at) }}
-                    <template v-if="version.updated_at !== version.created_at">
-                        · text edited {{ date(version.updated_at) }}</template
+                    <template
+                        v-if="
+                            date(version.updated_at) !==
+                            date(version.created_at)
+                        "
+                    >
+                        · updated {{ date(version.updated_at) }}</template
                     >
                     <template v-if="version.has_file">
                         ·
@@ -206,7 +229,7 @@ const remove = () => {
                     v-if="!editing"
                     size="sm"
                     variant="outline"
-                    @click="editing = true"
+                    @click="startEditing"
                     >Edit</Button
                 >
                 <Button
@@ -221,14 +244,21 @@ const remove = () => {
         <InputError :message="errors.version" />
 
         <section
+            v-if="version.unread && !editing"
+            class="rounded-lg border bg-card p-4"
+        >
+            <CvUnread :cv-id="version.id" :unread="version.unread" />
+        </section>
+        <section
             v-if="recheck && !editing"
             class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-sm"
         >
             <p class="min-w-0 flex-1 basis-60">
                 Claude judges jobs against this version.
                 <template v-if="recheck.outdated"
-                    >{{ recheck.outdated }} of {{ recheck.total }} jobs on the
-                    board were not checked with it yet.</template
+                    >{{ recheck.outdated }} of
+                    {{ plural(recheck.total, 'job') }} on the board not checked
+                    with it yet.</template
                 >
             </p>
             <div class="flex flex-wrap gap-2">
@@ -287,10 +317,7 @@ const remove = () => {
             </div>
             <div class="flex gap-2">
                 <Button :disabled="form.processing">Save</Button>
-                <Button
-                    type="button"
-                    variant="outline"
-                    @click="(form.reset(), (editing = false))"
+                <Button type="button" variant="outline" @click="editing = false"
                     >Cancel</Button
                 >
             </div>

@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3';
 import { defaultDocument, defaultWindow, useEventListener } from '@vueuse/core';
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    ref,
+    useTemplateRef,
+    watch,
+} from 'vue';
 import { board } from '@/routes';
 
 /**
@@ -26,6 +34,7 @@ const progress = ref(0); // seconds of defusing done
 const half = ref(false);
 const holding = ref(false);
 const button = useTemplateRef('button');
+const root = useTemplateRef('root');
 
 const clock = computed(
     () => `0:${String(Math.ceil(left.value)).padStart(2, '0')}`,
@@ -48,6 +57,11 @@ const step = (now: number) => {
     else if (left.value <= 0) state.value = 'lost';
     else frame = requestAnimationFrame(step);
 };
+// The button that had the focus is gone when the round ends, or starts again.
+watch(state, async () => {
+    await nextTick();
+    root.value?.querySelector<HTMLElement>('.action')?.focus();
+});
 const play = () => {
     cancelAnimationFrame(frame);
     state.value = 'playing';
@@ -78,10 +92,22 @@ onBeforeUnmount(() => {
 
 const isHold = (event: KeyboardEvent) =>
     state.value === 'playing' &&
-    (event.key.toLowerCase() === 'f' || event.key === ' ');
+    (event.key.toLowerCase() === 'f' ||
+        (event.key === ' ' && event.target === button.value));
+/** Tab goes round inside, as in any dialog. */
+const keepInside = (event: KeyboardEvent) => {
+    const all = [...(root.value?.querySelectorAll('button') ?? [])];
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const next = at + (event.shiftKey ? -1 : 1);
+    if (at !== -1 && all[next]) return;
+    event.preventDefault();
+    all.at(event.shiftKey ? -1 : 0)?.focus();
+};
 useEventListener(defaultDocument, 'keydown', (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
         emit('close');
+    } else if (event.key === 'Tab') {
+        keepInside(event);
     } else if (isHold(event)) {
         event.preventDefault();
         hold();
@@ -104,6 +130,7 @@ const toBoard = () => {
 
 <template>
     <div
+        ref="root"
         class="egg"
         role="dialog"
         aria-modal="true"

@@ -22,9 +22,10 @@ import ClippyFigure from '@/components/clippy/ClippyFigure.vue';
 import { Button } from '@/components/ui/button';
 import { useActivity } from '@/composables/useActivity';
 import { refreshPageChanges } from '@/composables/usePageChanges';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, NO_ANSWER } from '@/lib/api';
 import { frontPage, tell } from '@/lib/framed';
 import type { PageChange } from '@/lib/pageApp';
+import { placeOf } from '@/lib/pageApp';
 import { outlineOf } from '@/lib/pageOutline';
 import { edit as claudeSettings } from '@/routes/claude-settings';
 import { destroy, index, store, toggle } from '@/routes/clippy';
@@ -40,7 +41,11 @@ type Message = {
     text: string | null;
     change: PageChange | null;
 };
-type Chat = { messages: Message[]; unavailable: string | null };
+type Chat = {
+    messages: Message[];
+    unavailable: string | null;
+    stalled: boolean;
+};
 
 const { paused } = useActivity();
 // Still open after the page was loaded again, which undoing a script does.
@@ -48,6 +53,10 @@ const open = useSessionStorage('clippy-open', false, { initOnMounted: true });
 const loaded = ref(false);
 const messages = ref<Message[]>([]);
 const unavailable = ref<string | null>(null);
+/** The worker that writes the answers is not running. */
+const stalled = ref(false);
+/** Read out by screen readers, also while the chat is closed. */
+const announced = ref('');
 const draft = ref('');
 const problem = ref('');
 const sending = ref(false);
@@ -114,25 +123,33 @@ const scrollDown = async () => {
     await nextTick();
     list.value?.scrollTo({ top: list.value.scrollHeight });
 };
+const endOf = (all: Message[]) => {
+    const { id, status, text } = all.at(-1) ?? {};
+
+    return `${id}|${status}|${text}`;
+};
 const take = (chat: Chat) => {
     const waited = waiting.value;
     const wrote = writing.value;
+    const news = endOf(chat.messages) !== endOf(messages.value);
     messages.value = chat.messages;
     unavailable.value = chat.unavailable;
+    stalled.value = chat.stalled;
     loaded.value = true;
-    void scrollDown();
-    if (waited && !waiting.value) answered(wrote);
+    if (news) void scrollDown(); // else the owner may be reading further up
+    if (waited && last.value && !waiting.value) answered(wrote);
 };
 /** He just finished: he shows it, and what he changed takes effect. */
 const answered = (wrote: boolean) => {
-    const { status, change } = last.value ?? {};
+    const { status, change, text } = last.value ?? {};
+    announced.value = `Clippy: ${text}`;
     if (status === 'failed') {
         figure.value?.feel('sad', 5000);
         figure.value?.say('That did not work…');
     } else if (change) {
         figure.value?.feel('proud', 4000);
         figure.value?.say('Ta-da!');
-        if (change.once) void runOnce(change);
+        if (change.once) void runOnce(change, asked);
     } else {
         figure.value?.feel('happy', 2600);
         figure.value?.say('I have an answer!');
@@ -140,26 +157,42 @@ const answered = (wrote: boolean) => {
     // Also without a new change: he may have switched off an old one.
     if (change || wrote) refreshPageChanges();
 };
-const runOnce = async (change: PageChange) => {
+/** Where a one-off script belongs. What is above the whole app can run from anywhere. */
+const spotOf = (shown: Window) => `${pageOf(shown)}|${shown.location.pathname}`;
+let asked: string | null = null;
+/** @param from the page it was asked for on; the owner may be looking at another one by now */
+const runOnce = async (change: PageChange, from: string | null = null) => {
+    const { component, overlay } = change;
+    const front = frontPage();
+    if (
+        !overlay &&
+        ((component !== null && component !== pageOf(front)) ||
+            (from !== null && from !== spotOf(front)))
+    ) {
+        toast.info(
+            component === null
+                ? 'You are on another page now. Press Run in the chat to do it here.'
+                : `This works ${placeOf(change)}. Open that page and press Run in the chat.`,
+        );
+
+        return;
+    }
     try {
         const { run: go } = await api<{ run: boolean }>(run(change.id), {
             again: change.ran,
         });
         if (!go) return;
         change.ran = true;
-        tell(change.overlay ? window : frontPage(), {
+        tell(overlay ? window : front, {
             kind: 'run',
-            change: { title: change.title, js: change.js },
+            change: { title: change.title, js: change.js, overlay },
         });
     } catch (error) {
         say(error);
     }
 };
 const say = (error: unknown) =>
-    (problem.value =
-        error instanceof ApiError
-            ? error.message
-            : 'The app does not answer. Is it still running?');
+    (problem.value = error instanceof ApiError ? error.message : NO_ANSWER);
 
 // Asks for the answer only while one is on its way, and less often the longer it takes.
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -178,10 +211,7 @@ const follow = (delay = 1200) => {
         follow(Math.min(Math.round(delay * 1.25), 5000));
     }, delay);
 };
-// Its worker starts with the app; an old one left running does not know about the chat.
-const noWorker = computed(
-    () => last.value?.status === 'pending' && waited.value > 15_000,
-);
+const noWorker = computed(() => waiting.value && stalled.value);
 const progress = computed(() =>
     waited.value > 45_000
         ? 'still writing it; a big change takes a few minutes…'
@@ -200,6 +230,7 @@ const send = async (text = draft.value) => {
     waited.value = 0;
     try {
         const front = frontPage();
+        asked = spotOf(front);
         take(
             await api<Chat>(store(), {
                 text,
@@ -270,12 +301,22 @@ watch(open, async (on) => {
     follow();
 });
 useEventListener(defaultDocument, 'keydown', (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && open.value) open.value = false;
+    if (event.key !== 'Escape' || !open.value || event.defaultPrevented) return;
+    // Only when it is meant for the chat, and not for a menu or a dialog that is open too.
+    const at = document.activeElement;
+    const mine = at?.closest('[data-slot=clippy]') || at === document.body;
+    if (mine) open.value = false;
 });
+const enter = (event: KeyboardEvent) => {
+    if (event.isComposing) return; // it picks a word from an input method, as for Japanese
+    event.preventDefault();
+    void send();
+};
 </script>
 
 <template>
     <div class="contents" data-slot="clippy" data-test="clippy">
+        <p class="sr-only" role="status">{{ announced }}</p>
         <section
             v-if="open"
             ref="panel"
@@ -293,8 +334,12 @@ useEventListener(defaultDocument, 'keydown', (event: KeyboardEvent) => {
                     v-if="messages.length"
                     variant="ghost"
                     size="icon-sm"
-                    title="Clear the chat"
-                    aria-label="Clear the chat"
+                    :title="
+                        waiting ? 'Stop and clear the chat' : 'Clear the chat'
+                    "
+                    :aria-label="
+                        waiting ? 'Stop and clear the chat' : 'Clear the chat'
+                    "
                     data-test="clippy-clear"
                     @click="clear"
                     ><Trash2
@@ -322,7 +367,6 @@ useEventListener(defaultDocument, 'keydown', (event: KeyboardEvent) => {
                 ref="list"
                 data-slot="clippy-chat"
                 class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-4"
-                aria-live="polite"
             >
                 <p data-slot="clippy-says">
                     It looks like you're hunting for a job. Would you like help
@@ -370,8 +414,8 @@ useEventListener(defaultDocument, 'keydown', (event: KeyboardEvent) => {
                 </template>
                 <p v-if="noWorker" class="text-warning">
                     I can't answer right now: the part of the app that talks to
-                    Claude for me isn't running. Close Jobs Tracker and start it
-                    again, and I'll answer this.
+                    Claude for me isn't running. Close Jobs Tracker, start it
+                    again with <code>composer dev</code>, and I'll answer this.
                 </p>
                 <div
                     v-if="loaded && !messages.length && !blocked"
@@ -418,7 +462,7 @@ useEventListener(defaultDocument, 'keydown', (event: KeyboardEvent) => {
                             'placeholder:text-muted-foreground disabled:opacity-50',
                             'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
                         ]"
-                        @keydown.enter.exact.prevent="send()"
+                        @keydown.enter.exact="enter"
                     />
                     <Button
                         size="icon"

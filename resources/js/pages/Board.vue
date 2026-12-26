@@ -12,6 +12,7 @@ import {
 } from 'vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import BoardSearch from '@/components/BoardSearch.vue';
+import FirstSteps from '@/components/FirstSteps.vue';
 import RecheckJobs from '@/components/RecheckJobs.vue';
 import type { RecheckSummary } from '@/components/RecheckJobs.vue';
 import JobCard from '@/components/JobCard.vue';
@@ -56,11 +57,10 @@ const label = (v: string) => v.replaceAll('_', ' ');
 
 // Local copy the drag library can mutate; refreshed whenever the server sends new props.
 const lanes = ref<Record<string, JobCardData[]>>({});
-watch(
-    () => props.lanes,
-    (value) => (lanes.value = JSON.parse(JSON.stringify(value ?? {}))),
-    { immediate: true },
-);
+const putBack = () => {
+    lanes.value = JSON.parse(JSON.stringify(props.lanes ?? {}));
+};
+watch(() => props.lanes, putBack, { immediate: true });
 
 // Search: cards that do not match are only hidden, never taken out of the lanes, so the drag library's
 // indexes (onAdd) stay right while a search is on. The query lives in ?q= so a reload keeps it.
@@ -126,7 +126,13 @@ const moveTo = (id: number, to: string, closedReason?: string) =>
     router.patch(
         stage(id).url,
         { stage: to, closed_reason: closedReason ?? null },
-        { preserveScroll: true },
+        {
+            preserveScroll: true,
+            // Not moved after all, so the card must not look as if it was.
+            onError: putBack,
+            onHttpException: putBack,
+            onNetworkError: putBack,
+        },
     );
 
 const onAdd = (to: string, event: { newIndex?: number }) => {
@@ -147,7 +153,7 @@ const close = (reason: string) => {
 const cancelClose = (open: boolean) => {
     if (open || closing.value === null) return;
     closing.value = null;
-    router.reload(); // put the card back where it was
+    putBack();
 };
 
 const restore = (id: number) =>
@@ -187,7 +193,14 @@ const restore = (id: number) =>
             </div>
         </div>
 
-        <BoardSearch v-if="view === 'board'" v-model="query" :cards="cards">
+        <FirstSteps
+            v-if="view === 'board' && !cards.length && !skipped_count"
+        />
+        <BoardSearch
+            v-else-if="view === 'board'"
+            v-model="query"
+            :cards="cards"
+        >
             <span
                 v-if="searching"
                 class="ml-1 text-sm text-muted-foreground"
@@ -223,7 +236,10 @@ const restore = (id: number) =>
                     <TooltipProvider :delay-duration="100">
                         <Tooltip>
                             <TooltipTrigger
-                                class="ml-auto text-muted-foreground hover:text-foreground"
+                                :class="[
+                                    'relative ml-auto text-muted-foreground after:absolute after:-inset-1.5',
+                                    'hover:text-foreground',
+                                ]"
                                 :aria-label="`What ${title} means`"
                                 data-test="stage-hint"
                             >

@@ -1,6 +1,24 @@
 <script setup lang="ts">
 defineProps<{ maximized: boolean; name: string }>();
-const emit = defineEmits<{ minimize: []; toggle: []; close: [] }>();
+const emit = defineEmits<{
+    minimize: [];
+    toggle: [];
+    close: [];
+    nudge: [x: number, y: number, resize: boolean];
+}>();
+const STEP = 20;
+const ARROWS: Record<string, [number, number]> = {
+    ArrowLeft: [-STEP, 0],
+    ArrowRight: [STEP, 0],
+    ArrowUp: [0, -STEP],
+    ArrowDown: [0, STEP],
+};
+const onKey = (event: KeyboardEvent) => {
+    const by = ARROWS[event.key];
+    if (!by || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    emit('nudge', ...by, event.shiftKey);
+};
 /** The cross, dot by dot. */
 const CROSS =
     'M0 1h2v1h1v1h1v1h1V3h1V2h1V1h2v1H8v1H7v1H6v1h1v1h1v1h1v1H7V7' +
@@ -8,7 +26,13 @@ const CROSS =
 </script>
 
 <template>
-    <div data-slot="window-buttons">
+    <div
+        data-slot="window-buttons"
+        role="group"
+        :aria-label="`Window ${name}`"
+        aria-description="The arrow keys move the window, with Shift they resize it."
+        @keydown="onKey"
+    >
         <button
             type="button"
             title="Minimize"

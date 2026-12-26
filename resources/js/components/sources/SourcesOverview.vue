@@ -21,7 +21,7 @@ import {
 import { board as boardPage } from '@/routes';
 import { edit as editProfile } from '@/routes/job-profile';
 import { create as createJob } from '@/routes/jobs';
-import { run } from '@/routes/sources';
+import { runAll } from '@/routes/sources';
 
 const props = defineProps<SourcesProps>();
 
@@ -36,12 +36,7 @@ const lastNew = computed(() =>
     props.boards.reduce((n, b) => n + (b.last_added ?? 0), 0),
 );
 const anyActive = computed(() => props.boards.some(active));
-const fetchAll = () =>
-    on.value
-        .filter((b) => !active(b))
-        .forEach((b) =>
-            router.post(run(b.key).url, {}, { preserveScroll: true }),
-        );
+const fetchAll = () => router.post(runAll().url, {}, { preserveScroll: true });
 
 const dot: Record<ReturnType<typeof health>, [string, string]> = {
     off: ['bg-muted-foreground/40', 'Off'],
@@ -54,7 +49,7 @@ const dot: Record<ReturnType<typeof health>, [string, string]> = {
 </script>
 
 <template>
-    <div class="grid gap-6">
+    <div class="grid grid-cols-1 gap-6">
         <section
             :class="[
                 'grid gap-5 rounded-2xl p-6 shadow-md',

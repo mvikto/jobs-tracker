@@ -15,15 +15,15 @@ const tabs = [
 <template>
     <div
         class="inline-flex flex-wrap gap-1 rounded-lg border bg-card p-1"
-        role="radiogroup"
+        role="group"
         aria-label="Theme"
     >
         <button
             v-for="{ value, Icon, label } in tabs"
             :key="value"
             type="button"
-            role="radio"
-            :aria-checked="appearance === value"
+            data-slot="toggle"
+            :aria-pressed="appearance === value"
             :data-test="`theme-${value}`"
             :class="[
                 'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',

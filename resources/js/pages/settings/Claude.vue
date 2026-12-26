@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useActivity } from '@/composables/useActivity';
+import { plural } from '@/lib/plural';
 import {
     checkWaiting,
     edit,
@@ -100,10 +101,10 @@ const submit = () =>
         />
 
         <section
-            class="flex items-start justify-between gap-4 rounded-md border p-4 text-sm"
+            class="flex flex-wrap items-start justify-between gap-4 rounded-md border p-4 text-sm"
             :class="paused ? 'border-warning/50 bg-warning-soft' : 'bg-card'"
         >
-            <div>
+            <div class="min-w-0 flex-1 basis-56">
                 <h3 class="font-medium">
                     {{ paused ? 'AI use is paused' : 'AI use is on' }}
                 </h3>
@@ -190,7 +191,7 @@ const submit = () =>
                 </div>
                 <div v-if="waiting" class="flex items-center gap-3">
                     <Button type="button" size="sm" @click="checkAll"
-                        >Check {{ waiting }} waiting job(s) now</Button
+                        >Check {{ plural(waiting, 'waiting job') }} now</Button
                     >
                 </div>
                 <p class="font-medium">
@@ -199,7 +200,7 @@ const submit = () =>
                 </p>
                 <div class="flex items-start gap-2">
                     <code
-                        class="flex-1 rounded-md bg-muted px-3 py-2 font-mono text-xs break-all"
+                        class="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 font-mono text-xs break-all"
                         >{{ mcpCommand }}</code
                     >
                     <Button
@@ -219,13 +220,13 @@ const submit = () =>
                     (or just ask: "check my waiting jobs").
                 </p>
                 <p class="text-muted-foreground">
-                    {{ waiting }} job(s) waiting now. Checks count against your
-                    subscription's usage limits.
+                    {{ plural(waiting, 'job') }} waiting now. Checks count
+                    against your subscription's usage limits.
                 </p>
             </div>
             <p v-else-if="waiting" class="text-sm text-muted-foreground">
-                {{ waiting }} job(s) waiting for Claude Code will be sent to the
-                API when you save with a key.
+                {{ plural(waiting, 'job') }} waiting for Claude Code will be
+                sent to the API when you save with a key.
             </p>
 
             <div class="grid content-start gap-2">

@@ -21,4 +21,5 @@ export const [useSidebar, provideSidebarContext] = createContext<{
   hoverPanel: (on: boolean) => void
   focusPanel: (on: boolean) => void
   holdPanel: (on: boolean) => void
+  hidePanel: () => void
 }>("Sidebar")

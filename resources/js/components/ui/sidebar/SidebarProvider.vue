@@ -2,6 +2,7 @@
 import type { HTMLAttributes, Ref } from "vue"
 import { defaultDocument, useEventListener, useMediaQuery, useMounted, useVModel } from "@vueuse/core"
 import { TooltipProvider } from "reka-ui"
+import { router } from "@inertiajs/vue3"
 import { computed, onBeforeUnmount, ref } from "vue"
 import { framed } from "@/lib/framed"
 import { cn } from "@/lib/utils"
@@ -72,18 +73,36 @@ function hoverPanel(on: boolean) {
   timer = setTimeout(() => (hovered.value = on), on ? 60 : 220)
 }
 onBeforeUnmount(() => clearTimeout(timer))
+/** Away at once, even with the pointer still on it. */
+function hidePanel() {
+  clearTimeout(timer)
+  hovered.value = focused.value = held.value = false
+}
 
+const PANEL = "[data-slot='sidebar-panel']"
 useEventListener("keydown", (event: KeyboardEvent) => {
   if (event.key === "Escape" && peek.value && !held.value) {
-    hovered.value = focused.value = false
+    // Focus must not stay in a panel that is out of sight.
+    if (document.activeElement?.closest(PANEL)) {
+      document.querySelector<HTMLElement>("[data-sidebar='trigger']")?.focus()
+    }
+    hidePanel()
   }
 })
+// A finger does not hover: a tap at the screen edge brings the panel out until the next tap beside it.
+useEventListener(defaultDocument, "pointerdown", (event: PointerEvent) => {
+  if (event.pointerType === "mouse" || !hovered.value) return
+  if (!(event.target as Element).closest(`${PANEL}, [data-slot='sidebar-edge'], [role=menu]`)) hovered.value = false
+})
+// On a phone the panel lies over the page that was just opened.
+onBeforeUnmount(router.on("navigate", () => (openMobile.value = false)))
 
 provideSidebarContext({
   peek,
   hoverPanel,
   focusPanel: on => (focused.value = on),
   holdPanel: on => (held.value = on),
+  hidePanel,
   state,
   open,
   setOpen,

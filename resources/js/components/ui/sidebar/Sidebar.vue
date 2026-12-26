@@ -19,6 +19,11 @@ const props = withDefaults(defineProps<SidebarProps>(), {
 
 const { isMobile, state, openMobile, setOpenMobile, peek, hoverPanel, focusPanel } = useSidebar()
 
+// A finger that is lifted also "leaves"; the provider closes the panel after a tap beside it.
+const onHover = (event: PointerEvent, on: boolean) => {
+  if (event.pointerType === "mouse") hoverPanel(on)
+}
+
 // Only the keyboard opens the panel by focus: a click on a link also focuses it, and must not keep the panel out.
 const onFocusIn = (event: FocusEvent) =>
   focusPanel((event.target as HTMLElement).matches(":focus-visible"))
@@ -88,8 +93,9 @@ const onFocusOut = (event: FocusEvent) => {
         side === 'left' ? 'left-0 justify-start' : 'right-0 justify-end',
       )"
       aria-hidden="true"
-      @pointerenter="hoverPanel(true)"
-      @pointerleave="hoverPanel(false)"
+      @pointerenter="onHover($event, true)"
+      @pointerleave="onHover($event, false)"
+      @click="hoverPanel(true)"
     >
       <span
         :class="cn(
@@ -116,8 +122,8 @@ const onFocusOut = (event: FocusEvent) => {
         props.class,
       )"
       v-bind="$attrs"
-      @pointerenter="hoverPanel(true)"
-      @pointerleave="hoverPanel(false)"
+      @pointerenter="onHover($event, true)"
+      @pointerleave="onHover($event, false)"
       @focusin="onFocusIn"
       @focusout="onFocusOut"
     >

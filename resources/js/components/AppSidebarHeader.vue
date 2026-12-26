@@ -26,9 +26,16 @@ withDefaults(
                 <Breadcrumbs :breadcrumbs="breadcrumbs" />
             </template>
         </div>
-        <div class="ml-auto flex min-w-0 items-center gap-3">
+        <div
+            class="ml-auto flex shrink-0 items-center gap-3 md:min-w-0 md:shrink"
+        >
             <ActivityStatus class="hidden max-w-md md:flex" />
             <AiUseButton />
         </div>
     </header>
+    <!-- On a phone the header has no room for it. -->
+    <ActivityStatus
+        class="border-b border-sidebar-border/70 px-4 py-1.5 md:hidden"
+        data-slot="activity-row"
+    />
 </template>

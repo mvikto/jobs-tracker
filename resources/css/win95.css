@@ -196,7 +196,7 @@ html.win95 [data-window] [data-slot='pinned-bar'] {
 html.win95
     [data-window][data-active='false']
     > :is([data-slot='page-header'], [data-slot='window-title']) {
-    background: #808080;
+    background: #696969; /* the grey of the time, a shade darker: white has to be readable on it */
 }
 
 /* The board fills its window: only the columns scroll. */
@@ -309,9 +309,18 @@ html.win95 [data-slot='button']:is([data-size^='icon']):active {
     padding: 1px 0 0 1px;
 }
 
-html.win95 [data-slot='button']:focus-visible,
-html.win95 [role='radio']:focus-visible {
-    outline: 1px dotted #000;
+/* The keyboard's place: a dotted line in the colour of the text, which stands out from whatever is behind it. */
+html.win95 :is(a, button, summary, [role='button']):focus-visible {
+    outline: 1px dotted currentcolor;
+    outline-offset: 1px;
+}
+
+html.win95 button:focus-visible {
+    outline-offset: -4px;
+}
+
+html.win95 [data-slot='sidebar-inset']:focus {
+    outline: 0;
 }
 
 html.win95 [data-slot='button']:disabled {
@@ -320,13 +329,13 @@ html.win95 [data-slot='button']:disabled {
 }
 
 /* Toggles that show which one is on (layout and theme pickers, tabs): pressed in, not coloured. */
-html.win95 [role='radio'] {
+html.win95 [data-slot='toggle'] {
     color: #000;
     background: var(--w95-face);
     box-shadow: var(--w95-raised);
 }
 
-html.win95 [role='radio'][aria-checked='true'] {
+html.win95 [data-slot='toggle'][aria-pressed='true'] {
     font-weight: 700;
     background: #dfdfdf repeating-conic-gradient(#fff 0% 25%, #c0c0c0 0% 50%) 0
         0 / 2px 2px;
@@ -347,6 +356,19 @@ html.win95
     color: #000;
     background: #fff;
     box-shadow: var(--w95-sunken);
+}
+
+html.win95
+    :is(
+        [data-slot='input'],
+        [data-slot='textarea'],
+        [data-slot='native-select'] select,
+        [data-slot='select-trigger'],
+        [data-slot='file-input'],
+        [data-slot='input-otp-slot']
+    ):focus-visible {
+    outline: 2px solid #000080;
+    outline-offset: 0;
 }
 
 html.win95 [data-slot='input']::placeholder,
@@ -776,6 +798,8 @@ html.framed
         [data-slot='clippy'],
         [data-slot='clippy-space'],
         [data-slot='taskbar'],
+        [data-slot='activity-row'],
+        [data-slot='activity-news'],
         [data-test='top-progress']
     ) {
     display: none !important;

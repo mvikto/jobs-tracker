@@ -1,5 +1,6 @@
 import { router } from '@inertiajs/vue3';
 import { toast } from 'vue-sonner';
+import { NO_ANSWER } from '@/lib/api';
 import type { FlashToast } from '@/types/ui';
 
 export function initializeFlashToast(): void {
@@ -12,5 +13,9 @@ export function initializeFlashToast(): void {
         }
 
         toast[data.type](data.message);
+    });
+    // Without this a press would simply do nothing. One message is enough, however often it is tried.
+    router.on('networkError', () => {
+        toast.error(NO_ANSWER, { id: 'no-answer' });
     });
 }

@@ -8,7 +8,8 @@ import {
     shallowRef,
     watch,
 } from 'vue';
-import { api } from '@/lib/api';
+import { toast } from 'vue-sonner';
+import { api, ApiError } from '@/lib/api';
 import { nextDelay, START_DELAY } from '@/lib/activityDelay';
 import { framed, heard } from '@/lib/framed';
 import { activity as activityRoute } from '@/routes';
@@ -20,31 +21,58 @@ export type ActivityTask = {
 };
 export type Activity = {
     paused: boolean;
+    /** There is work, and no worker running to do it. */
+    stalled: boolean;
     tasks: ActivityTask[];
     version: string;
 };
+
+export const STALLED =
+    'Background work is not running. Start the app with “composer dev”.';
 
 /** What a page wants reloaded when something it shows has changed; everything when `only` is left out. */
 type PageReload = { only?: string[]; hold?: () => boolean };
 
 /** Coming back to the tab after this long is worth one look at what happened meanwhile. */
 const AWAY_MS = 60_000;
+/** A reload that failed is tried again this much later, but not forever. */
+const RETRY_MS = 10_000;
+const RETRIES = 5;
 
 const live = shallowRef<Activity | null>(null);
 let pageReload: PageReload | null = null;
 let reloadWaiting = false;
+let failures = 0;
+let askNow = () => {};
 
-/** Loads this page's data again; waits while the page is in the middle of something. */
-export const reloadPage = (also: string[] = []) => {
+/** Asks at once what runs in the background, instead of when it is next due. */
+export const askActivity = () => askNow();
+
+/**
+ * Loads this page's data again; waits while the page is in the middle of something. Only what background work changes,
+ * and what else is named, unless something was changed by hand: then all of it.
+ */
+export const reloadPage = (also: string[] | 'all' = []) => {
     if (pageReload?.hold?.()) {
         reloadWaiting = true; // e.g. a card is being dragged; done when it is dropped
         return;
     }
     reloadWaiting = false;
-    const only = pageReload ? pageReload.only : [];
-    router.reload(
-        only ? { only: [...only, 'repliesNeedingYou', ...also] } : {},
-    );
+    const some = pageReload ? pageReload.only : [];
+    const only =
+        also === 'all' || !some ? [] : [...some, 'repliesNeedingYou', ...also];
+    // Nobody asked for this reload, so an error in it opens no window over the page.
+    const failed = () => {
+        if (failures++ < RETRIES) setTimeout(() => reloadPage(also), RETRY_MS);
+
+        return false;
+    };
+    router.reload({
+        only,
+        onSuccess: () => (failures = 0),
+        onHttpException: failed,
+        onNetworkError: failed,
+    });
 };
 
 export const useActivity = () => ({
@@ -79,17 +107,20 @@ export function useActivityPolling() {
     let askedAt = Date.now();
     let latest = 0;
     let shownVersion = '';
+    let signedOut = false;
 
     const plan = () => {
         clearTimeout(timer);
         // No document: the page is being drawn on the server, which must not start timers.
         if (!defaultDocument || defaultDocument.hidden) return;
+        if (signedOut) return;
         if (framed || !live.value?.tasks.length) return;
         timer = setTimeout(ask, delay);
     };
 
     const ask = async () => {
         clearTimeout(timer);
+        if (signedOut || framed) return;
         const mine = ++latest;
         askedAt = Date.now();
         try {
@@ -101,8 +132,21 @@ export function useActivityPolling() {
                 shownVersion = now.version;
                 reloadPage();
             }
-        } catch {
+        } catch (error) {
             delay = nextDelay(delay, null, null);
+            if (
+                error instanceof ApiError &&
+                [401, 419].includes(error.status)
+            ) {
+                signedOut = true;
+                toast.error('You are signed out. Sign in again to go on.', {
+                    duration: Infinity,
+                    action: {
+                        label: 'Sign in',
+                        onClick: () => window.location.reload(),
+                    },
+                });
+            }
         }
         if (mine === latest) plan();
     };
@@ -121,11 +165,18 @@ export function useActivityPolling() {
         { immediate: true },
     );
 
+    onMounted(() => (askNow = () => void ask()));
+    // The browser's Back button shows a page as it was when it was left.
+    onBeforeUnmount(
+        router.on('navigate', ({ detail: { type } }) => {
+            if (type === 'history') setTimeout(ask);
+        }),
+    );
+
     // In a window of the Windows 95 desktop: the desktop asks, for all of them.
     useEventListener('message', (event: MessageEvent) => {
         const message = framed ? heard(event) : null;
-        // Perhaps one of Clippy's changes was switched on or off there.
-        if (message?.kind === 'reload') reloadPage(['pageChanges', 'changes']);
+        if (message?.kind === 'reload') reloadPage('all');
         if (message?.kind !== 'activity') return;
         live.value = message.activity;
         if (message.activity.version === shownVersion) return;
@@ -138,5 +189,8 @@ export function useActivityPolling() {
             void ask();
         else plan();
     });
-    onBeforeUnmount(() => clearTimeout(timer));
+    onBeforeUnmount(() => {
+        clearTimeout(timer);
+        askNow = () => {};
+    });
 }

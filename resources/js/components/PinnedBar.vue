@@ -23,7 +23,9 @@ const emit = defineEmits<{ back: [] }>();
                     preserve-scroll
                     data-test="back"
                     @start="emit('back')"
-                    ><ArrowLeft />{{ backLabel }}</Link
+                    ><ArrowLeft /><span class="max-[26rem]:sr-only">{{
+                        backLabel
+                    }}</span></Link
                 >
             </Button>
             <p

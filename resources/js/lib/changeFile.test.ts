@@ -15,6 +15,18 @@ const file = (with_: object = {}) =>
     });
 
 describe('readChange', () => {
+    it('takes an empty page for every page', () => {
+        const file = {
+            format: 'jobs-tracker-script',
+            version: 1,
+            title: 'x',
+            js: 'go()',
+            component: '',
+        };
+
+        expect(readChange(JSON.stringify(file)).component).toBeNull();
+    });
+
     it('reads a script, and nothing it should not carry', () => {
         expect(readChange(file({ enabled: true, id: 7 }))).toEqual({
             title: 'Bomb',

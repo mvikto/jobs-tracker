@@ -1,13 +1,21 @@
 <script setup lang="ts">
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { Download, Play, Trash2 } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import AppearanceTabs from '@/components/AppearanceTabs.vue';
 import ChangeCode from '@/components/clippy/ChangeCode.vue';
 import ImportChange from '@/components/clippy/ImportChange.vue';
 import Heading from '@/components/Heading.vue';
 import { Button } from '@/components/ui/button';
-import { startEffect } from '@/composables/usePageChanges';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { reloadAfterScripts, startEffect } from '@/composables/usePageChanges';
 import type { PageChange } from '@/lib/pageApp';
 import { eventOf, placeOf } from '@/lib/pageApp';
 import { edit } from '@/routes/appearance';
@@ -29,13 +37,40 @@ defineOptions({
 
 const stay = { preserveScroll: true, preserveState: true };
 const switchChange = (change: PageChange) =>
-    router.patch(update(change.id).url, { enabled: !change.enabled }, stay);
-const remove = (change: PageChange) =>
-    router.delete(destroy(change.id).url, stay);
+    router.patch(
+        update(change.id).url,
+        { enabled: !change.enabled },
+        {
+            ...stay,
+            onSuccess: () => {
+                if (change.enabled) reloadAfterScripts(); // it was on until now
+            },
+        },
+    );
+/** The change the owner is asked about; it stays known while the dialog closes. */
+const doomed = ref<PageChange | null>(null);
+const asking = ref(false);
+const removing = ref(false);
+const askToRemove = (change: PageChange) => {
+    doomed.value = change;
+    asking.value = true;
+};
+const remove = () =>
+    doomed.value &&
+    router.delete(destroy(doomed.value.id).url, {
+        ...stay,
+        onStart: () => (removing.value = true),
+        onFinish: () => (removing.value = false),
+        onSuccess: () => {
+            asking.value = false;
+            reloadAfterScripts();
+        },
+    });
 /** What the Run button starts: an effect above the pages that waits to be asked for. */
 const effectOf = (change: PageChange) =>
     change.enabled && change.component === null ? eventOf(change) : null;
-const switchAllOff = () => router.delete(allOff().url, stay);
+const switchAllOff = () =>
+    router.delete(allOff().url, { ...stay, onSuccess: reloadAfterScripts });
 const page = usePage();
 const clippy = computed(() => page.props.clippy);
 const toggleClippy = () =>
@@ -44,8 +79,6 @@ const toggleClippy = () =>
 
 <template>
     <Head title="Appearance settings" />
-
-    <h1 class="sr-only">Appearance settings</h1>
 
     <div class="space-y-6">
         <Heading
@@ -132,7 +165,7 @@ const toggleClippy = () =>
                             title="Delete this change"
                             :aria-label="`Delete “${change.title}”`"
                             data-test="delete-change"
-                            @click="remove(change)"
+                            @click="askToRemove(change)"
                             ><Trash2
                         /></Button>
                     </div>
@@ -161,4 +194,30 @@ const toggleClippy = () =>
             </p>
         </section>
     </div>
+
+    <Dialog v-model:open="asking">
+        <DialogContent data-test="delete-dialog">
+            <DialogHeader>
+                <DialogTitle class="wrap-anywhere"
+                    >Delete “{{ doomed?.title }}”?</DialogTitle
+                >
+                <DialogDescription
+                    >This cannot be undone. Export it first if you may want it
+                    back, or switch it off instead.</DialogDescription
+                >
+            </DialogHeader>
+            <DialogFooter class="gap-2">
+                <Button variant="secondary" @click="asking = false"
+                    >Cancel</Button
+                >
+                <Button
+                    variant="destructive"
+                    :disabled="removing"
+                    data-test="delete-confirm"
+                    @click="remove"
+                    >Delete</Button
+                >
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
 </template>

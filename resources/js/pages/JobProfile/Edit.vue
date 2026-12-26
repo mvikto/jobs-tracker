@@ -2,16 +2,17 @@
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { Check, Plus, RefreshCw, Sparkles } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import CvUnread from '@/components/CvUnread.vue';
+import type { Unread } from '@/components/CvUnread.vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import KeywordInput from '@/components/KeywordInput.vue';
 import type { KeywordOption } from '@/components/KeywordInput.vue';
-import ProgressBar from '@/components/ProgressBar.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { useActivity, useActivityReload } from '@/composables/useActivity';
+import { useActivityReload } from '@/composables/useActivity';
 import { index as cvIndex, show as showCv } from '@/routes/cv';
 import { edit, suggestKeywords, update } from '@/routes/job-profile';
 
@@ -69,6 +70,7 @@ type Profile = {
         skills: string[] | null;
         details: CvDetails | null;
         keyword_suggestions: KeywordSuggestions | null;
+        unread: Unread | null;
     } | null;
     target_roles: string | null;
     must_have_keywords: string[];
@@ -98,7 +100,6 @@ const routeLabels: Record<string, string> = {
 const workModes = ['remote', 'hybrid', 'onsite'];
 
 // Claude's reading of the CV shows up on its own; what is typed in the form stays as it is.
-const { task } = useActivity();
 useActivityReload({ only: ['profile'] });
 const joined = (list: string[]) => (list ?? []).join(', ');
 const p = props.profile;
@@ -327,7 +328,20 @@ const submit = () =>
         }))
         .submit(update());
 
-const err = (key: string) => (form.errors as Record<string, string>)[key];
+/** What is wrong with a field, or with one entry of its list ("languages.2"). */
+const err = (key: string) =>
+    Object.entries(form.errors as Record<string, string>).find(
+        ([k]) => k === key || k.startsWith(`${key}.`),
+    )?.[1];
+/** Only the ticked routes are sent, so theirs are counted without the others. */
+const routeError = (row: (typeof routeRows)[number]) =>
+    row.enabled
+        ? err(
+              `hiring_routes.${form.routeRows
+                  .filter((r) => r.enabled)
+                  .findIndex((r) => r.route === row.route)}`,
+          )
+        : undefined;
 </script>
 
 <template>
@@ -364,9 +378,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     v-model="form.citizenships"
                     placeholder="RS"
                 />
-                <InputError
-                    :message="form.errors.citizenships || err('citizenships.0')"
-                />
+                <InputError :message="err('citizenships')" />
             </div>
             <div class="grid content-start gap-2">
                 <Label for="timezone">Timezone</Label>
@@ -386,7 +398,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     v-model="form.relocation_countries"
                     placeholder="RO, PL"
                 />
-                <InputError :message="err('relocation_countries.0')" />
+                <InputError :message="err('relocation_countries')" />
             </div>
             <label class="flex items-center gap-2 text-sm">
                 <input
@@ -401,10 +413,16 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
             </label>
         </section>
 
-        <section class="grid gap-3">
-            <Label>How companies can hire me</Label>
+        <section
+            class="grid gap-3"
+            role="group"
+            aria-labelledby="hiring-routes"
+        >
+            <h2 id="hiring-routes" class="text-sm font-medium">
+                How companies can hire me
+            </h2>
             <div
-                v-for="(row, i) in form.routeRows"
+                v-for="row in form.routeRows"
                 :key="row.route"
                 class="grid gap-2 rounded-md border bg-card p-3"
             >
@@ -415,9 +433,10 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                 <Input
                     v-if="row.enabled"
                     v-model="row.notes"
+                    :aria-label="`Notes: ${routeLabels[row.route] ?? row.route}`"
                     placeholder="Notes (e.g. own company registered, freelancer tax status)"
                 />
-                <InputError :message="err(`hiring_routes.${i}.route`)" />
+                <InputError :message="routeError(row)" />
             </div>
         </section>
 
@@ -431,8 +450,16 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                 </p>
             </div>
             <div class="grid gap-4 sm:grid-cols-2">
-                <div class="grid content-start gap-2">
-                    <Label>Work modes you want</Label>
+                <div
+                    class="grid content-start gap-2"
+                    role="group"
+                    aria-labelledby="work-modes"
+                >
+                    <span
+                        id="work-modes"
+                        class="text-sm leading-none font-medium"
+                        >Work modes you want</span
+                    >
                     <div class="flex h-9 items-center gap-4">
                         <label
                             v-for="mode in workModes"
@@ -447,7 +474,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                             {{ mode }}
                         </label>
                     </div>
-                    <InputError :message="err('work_modes.0')" />
+                    <InputError :message="err('work_modes')" />
                 </div>
                 <div class="grid content-start gap-2">
                     <Label for="home_city"
@@ -471,9 +498,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     </div>
                     <InputError
                         :message="
-                            form.errors.home_city ||
-                            (form.errors as Record<string, string>)
-                                .commute_radius_km
+                            form.errors.home_city || err('commute_radius_km')
                         "
                     />
                 </div>
@@ -491,7 +516,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                         these are checked for a contractor or employer-of-record
                         route instead of being skipped.
                     </p>
-                    <InputError :message="err('target_regions.0')" />
+                    <InputError :message="err('target_regions')" />
                 </div>
                 <div class="grid content-start gap-2">
                     <Label for="priority_countries">Rank first (codes)</Label>
@@ -504,7 +529,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                         Jobs at companies in these countries rank higher in the
                         Inbox.
                     </p>
-                    <InputError :message="err('priority_countries.0')" />
+                    <InputError :message="err('priority_countries')" />
                 </div>
                 <div class="grid gap-2 sm:col-span-2">
                     <Label for="tz_window_center">Working hours window</Label>
@@ -550,6 +575,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     v-model="form.languages"
                     placeholder="English C1, Romanian native"
                 />
+                <InputError :message="err('languages')" />
             </div>
             <div class="grid content-start gap-2">
                 <Label for="seniority">Seniority</Label>
@@ -558,6 +584,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     v-model="form.seniority"
                     placeholder="senior"
                 />
+                <InputError :message="form.errors.seniority" />
             </div>
             <div class="grid content-start gap-2">
                 <Label for="min_salary">Minimum salary (per month)</Label>
@@ -572,6 +599,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                         v-model="form.salary_currency"
                         class="w-24 shrink-0"
                         placeholder="EUR"
+                        aria-label="Currency (3-letter code)"
                         maxlength="3"
                     />
                 </div>
@@ -588,6 +616,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     v-model="form.target_roles"
                     placeholder="Senior PHP / Laravel developer"
                 />
+                <InputError :message="form.errors.target_roles" />
             </div>
             <div class="grid content-start gap-2">
                 <Label for="must_have_keywords">Must-have keywords</Label>
@@ -597,6 +626,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     :options="mustHaveOptions"
                     placeholder="php, laravel"
                 />
+                <InputError :message="err('must_have_keywords')" />
                 <p class="text-xs text-muted-foreground">
                     A job is kept when it mentions any one of these, so keep
                     them to your core stack (Himalayas searches the first 5).
@@ -616,7 +646,10 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                         )"
                         :key="s.keyword"
                         type="button"
-                        class="inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 text-xs hover:bg-muted"
+                        :class="[
+                            'inline-flex min-h-6 items-center gap-1 rounded-full border border-dashed',
+                            'px-2.5 py-0.5 text-xs hover:bg-muted',
+                        ]"
                         :title="s.reason ?? undefined"
                         @click="addTo('must_have_keywords', s.keyword)"
                     >
@@ -624,7 +657,10 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     </button>
                     <button
                         type="button"
-                        class="inline-flex items-center gap-1 text-xs text-muted-foreground underline disabled:opacity-50"
+                        :class="[
+                            'inline-flex min-h-6 items-center gap-1 text-xs text-muted-foreground underline',
+                            'disabled:opacity-50',
+                        ]"
                         :disabled="suggesting"
                         title="Ask Claude for new suggestions from your CV"
                         @click="refreshSuggestions"
@@ -671,6 +707,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     :options="mustNotOptions"
                     placeholder="wordpress"
                 />
+                <InputError :message="err('must_not_keywords')" />
                 <div
                     v-if="
                         quickPicks(
@@ -691,7 +728,10 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                         )"
                         :key="s.keyword"
                         type="button"
-                        class="inline-flex items-center gap-1 rounded-full border border-dashed px-2.5 py-0.5 text-xs hover:bg-muted"
+                        :class="[
+                            'inline-flex min-h-6 items-center gap-1 rounded-full border border-dashed',
+                            'px-2.5 py-0.5 text-xs hover:bg-muted',
+                        ]"
                         :title="s.reason ?? undefined"
                         @click="addTo('must_not_keywords', s.keyword)"
                     >
@@ -709,6 +749,7 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                 rows="2"
                 placeholder="No gambling or crypto, no agency reposts"
             />
+            <InputError :message="form.errors.dealbreakers" />
         </div>
 
         <section v-if="cv" class="grid gap-3 rounded-lg border bg-card p-4">
@@ -828,29 +869,15 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
                     </div>
                 </div>
             </template>
-            <p v-else-if="assessmentMode === 'claude_code'" class="text-sm">
-                Not read yet. In Claude Code, run
-                <code class="font-mono">/mcp__jobs-tracker__extract-cv</code>
-                (checking jobs does it too).
-            </p>
-            <div
-                v-else-if="task('cv')"
-                class="grid gap-2 text-sm text-muted-foreground"
-            >
-                <p>Claude is reading your CV. The result appears by itself.</p>
-                <ProgressBar
-                    :percent="null"
-                    label="Claude is reading your CV"
-                />
-            </div>
-            <p v-else class="text-sm text-muted-foreground">
-                Claude has not read this CV yet. It needs an API key in Settings
-                → Claude, and AI use must not be paused.
-            </p>
+            <CvUnread
+                v-else-if="cv.unread"
+                :cv-id="cv.id"
+                :unread="cv.unread"
+            />
         </section>
 
         <div class="grid content-start gap-2">
-            <Label>CV</Label>
+            <h2 class="text-sm font-medium">CV</h2>
             <p class="text-sm">
                 <template v-if="cv">
                     Claude reads
@@ -866,7 +893,9 @@ const err = (key: string) => (form.errors as Record<string, string>)[key];
         </div>
 
         <div>
-            <Button :disabled="form.processing">Save</Button>
+            <Button :disabled="form.processing">{{
+                form.processing ? 'Saving…' : 'Save'
+            }}</Button>
         </div>
     </form>
 </template>

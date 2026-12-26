@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { router, usePage } from '@inertiajs/vue3';
-import { defaultDocument, useEventListener } from '@vueuse/core';
+import { defaultDocument, defaultWindow, useEventListener } from '@vueuse/core';
 import { onBeforeUnmount, watch } from 'vue';
 import { useWindowDrag } from '@/composables/useWindowDrag';
 import { tell } from '@/lib/framed';
@@ -17,12 +17,9 @@ watch(
     ([url, title]) => tell(desktop, { kind: 'page', url: url!, title: title! }),
     { immediate: true },
 );
-useEventListener(
-    defaultDocument,
-    'pointerdown',
-    () => tell(desktop, { kind: 'front' }),
-    { capture: true },
-);
+const toFront = () => tell(desktop, { kind: 'front' });
+useEventListener(defaultDocument, 'pointerdown', toFront, { capture: true });
+useEventListener(defaultWindow, 'focus', toFront); // with the Tab key
 onBeforeUnmount(
     router.on('finish', ({ detail: { visit } }) => {
         if (visit.method !== 'get' && visit.completed) {

@@ -29,6 +29,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useInView } from '@/composables/useInView';
 import { useActivity, useActivityReload } from '@/composables/useActivity';
 import { boardReturn, markReturning } from '@/lib/boardReturn';
+import { plural } from '@/lib/plural';
 import { eligibilityClass, STAGES, stageLabel } from '@/lib/stages';
 import { board } from '@/routes';
 import { show as showCv } from '@/routes/cv';
@@ -132,6 +133,7 @@ const props = defineProps<{
     }[];
     cvVersions: { id: number; number: number; label: string }[];
     assessmentMode: 'api' | 'claude_code';
+    recheckModel: string;
     activeCvId: number | null;
     pendingReplies: ReplyRow[];
     waitingReplies: ReplyRow[];
@@ -181,7 +183,7 @@ const fitExplained = computed(() => {
     if (f.red_flag_penalty) parts.push(`−${f.red_flag_penalty} red flags`);
     if (f.cap !== null)
         parts.push(
-            `capped at ${f.cap}: ${f.missing_must} must-have(s) not in your CV`,
+            `capped at ${f.cap}: ${plural(f.missing_must, 'must-have')} not in your CV`,
         );
     return `Fit ${f.score} = ${parts.join(', ')}.`;
 });
@@ -209,17 +211,23 @@ onMounted(() => {
     back.value = boardReturn(board().url);
     setLayoutProps({
         breadcrumbs: [
-            { title: 'Board', href: back.value.url },
+            { title: 'Board', href: back.value.url, back: true },
             { title: props.job.title ?? 'Untitled job', href: '' },
         ],
     });
 });
 const titleVisible = useInView(useTemplateRef<HTMLElement>('title'));
 
+// One press is one check: each uses tokens.
+const asking = ref(false);
+const once = {
+    preserveScroll: true,
+    onStart: () => (asking.value = true),
+    onFinish: () => (asking.value = false),
+};
 const runCheck = (model: 'default' | 'recheck') =>
-    router.post(recheck(props.job.id).url, { model }, { preserveScroll: true });
-const checkJobNow = () =>
-    router.post(checkNow(props.job.id).url, {}, { preserveScroll: true });
+    router.post(recheck(props.job.id).url, { model }, once);
+const checkJobNow = () => router.post(checkNow(props.job.id).url, {}, once);
 
 // The result shows up on its own when the check is done.
 const { paused } = useActivity();
@@ -245,7 +253,9 @@ const addEvent = () =>
     eventForm
         .transform((data) => ({
             ...data,
+            // Chosen for "cv sent" and then hidden: neither belongs to another type.
             cv_version_id: data.type === 'cv_sent' ? data.cv_version_id : null,
+            file: data.type === 'cv_sent' ? data.file : null,
         }))
         .submit(storeEvent(props.job.id), {
             preserveScroll: true,
@@ -293,10 +303,10 @@ const eventTypes = ['note', 'cv_sent', 'contact', 'interview'];
     <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4">
         <header class="flex flex-wrap items-start gap-3">
             <div class="min-w-0 flex-1">
-                <h1 ref="title" class="text-xl font-semibold">
+                <h1 ref="title" class="text-xl font-semibold wrap-anywhere">
                     {{ job.title ?? 'Untitled job' }}
                 </h1>
-                <div class="text-muted-foreground">
+                <div class="wrap-anywhere text-muted-foreground">
                     {{ job.company ?? '—' }} ·
                     {{ job.location_text ?? 'location unknown' }}
                 </div>
@@ -394,22 +404,25 @@ const eventTypes = ['note', 'cv_sent', 'contact', 'interview'];
                 <span v-if="assessment" class="text-xs text-muted-foreground"
                     >by {{ assessment.model }}</span
                 >
-                <div class="ml-auto flex gap-2">
+                <div class="ml-auto flex flex-wrap justify-end gap-2">
                     <Button
                         v-if="latest?.status === 'failed'"
                         size="sm"
                         variant="outline"
+                        :disabled="asking"
                         @click="runCheck('default')"
                         >Retry</Button
                     >
                     <Button
                         size="sm"
                         variant="outline"
-                        :disabled="checking || latest?.status === 'waiting'"
+                        :disabled="
+                            asking || checking || latest?.status === 'waiting'
+                        "
                         @click="runCheck('recheck')"
                         >{{
                             assessmentMode === 'api'
-                                ? 'Re-check with Opus'
+                                ? `Re-check with ${recheckModel.replace('Claude ', '')}`
                                 : 'Check again in Claude Code'
                         }}</Button
                     >
@@ -459,7 +472,9 @@ const eventTypes = ['note', 'cv_sent', 'contact', 'interview'];
                     <p v-if="latest.error" class="text-danger">
                         Last try: {{ latest.error }}
                     </p>
-                    <Button size="sm" @click="checkJobNow">Check now</Button>
+                    <Button size="sm" :disabled="asking" @click="checkJobNow"
+                        >Check now</Button
+                    >
                     <p class="text-muted-foreground">
                         Runs Claude Code on this computer with your
                         subscription. Or type this in Claude Code yourself:
@@ -655,6 +670,7 @@ const eventTypes = ['note', 'cv_sent', 'contact', 'interview'];
                         v-model="eventForm.occurred_at"
                         type="date"
                     />
+                    <InputError :message="eventForm.errors.occurred_at" />
                 </div>
                 <div class="grid content-start gap-2">
                     <Label for="event-body">Details</Label>
@@ -727,7 +743,7 @@ const eventTypes = ['note', 'cv_sent', 'contact', 'interview'];
                         >v{{ event.cv_version.number }} ·
                         {{ event.cv_version.label }}</Link
                     >
-                    <span>{{ event.body }}</span>
+                    <span class="min-w-0 wrap-anywhere">{{ event.body }}</span>
                     <a
                         v-if="event.has_file"
                         :href="eventFile(event.id).url"
@@ -755,7 +771,7 @@ const eventTypes = ['note', 'cv_sent', 'contact', 'interview'];
 
         <section class="rounded-lg border bg-card p-4">
             <h2 class="font-medium">Original description</h2>
-            <p class="mt-2 text-sm whitespace-pre-line">
+            <p class="mt-2 text-sm wrap-anywhere whitespace-pre-line">
                 {{ job.description }}
             </p>
         </section>

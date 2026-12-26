@@ -17,6 +17,7 @@ const emit = defineEmits<{
     minimize: [];
     toggle: [];
     close: [];
+    nudge: [x: number, y: number, resize: boolean];
     frame: [HTMLIFrameElement | null];
 }>();
 
@@ -54,6 +55,7 @@ const start = props.url;
                 @minimize="emit('minimize')"
                 @toggle="emit('toggle')"
                 @close="emit('close')"
+                @nudge="(...by) => emit('nudge', ...by)"
             />
         </header>
         <iframe

@@ -11,6 +11,7 @@ import SourcesOverview from '@/components/sources/SourcesOverview.vue';
 import { useActivityReload } from '@/composables/useActivity';
 import type { SourcesProps } from '@/composables/useSources';
 import { active } from '@/composables/useSources';
+import { plural } from '@/lib/plural';
 import { board as boardPage } from '@/routes';
 import { index } from '@/routes/sources';
 
@@ -56,7 +57,7 @@ watch(
             if (b.last_error) {
                 toast.error(`${b.name}: ${b.last_error}`);
             } else if (b.last_added) {
-                toast.success(`${b.name}: ${b.last_added} new jobs`, {
+                toast.success(`${b.name}: ${plural(b.last_added, 'new job')}`, {
                     action: {
                         label: 'View',
                         onClick: () => router.visit(boardPage()),
@@ -78,7 +79,7 @@ watch(
             <Heading title="Sources" :description="description" />
             <div
                 class="flex items-center gap-1 rounded-lg border bg-card p-1 text-sm shadow-sm"
-                role="radiogroup"
+                role="group"
                 aria-label="Layout"
                 data-test="layout-picker"
             >
@@ -86,8 +87,8 @@ watch(
                     v-for="l in layouts"
                     :key="l.key"
                     type="button"
-                    role="radio"
-                    :aria-checked="layout === l.key"
+                    data-slot="toggle"
+                    :aria-pressed="layout === l.key"
                     :title="`Show boards as ${l.label.toLowerCase()}`"
                     class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors"
                     :class="

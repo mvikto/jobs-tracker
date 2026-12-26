@@ -12,6 +12,15 @@ type Spot = { url: string; x: number; y: number; laneY: number };
 
 let returning = false;
 
+// The browser's own Back button leads there too.
+let popped = false;
+if (typeof window !== 'undefined') {
+    window.addEventListener('popstate', () => {
+        popped = true;
+        setTimeout(() => (popped = false), 1000);
+    });
+}
+
 const read = (): Spot | null => {
     try {
         const spot = JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
@@ -53,8 +62,10 @@ export const markReturning = (): void => {
 
 /** The scroll position to restore, once, when the board was reached through "Back". */
 export const takeReturnSpot = (): Spot | null => {
-    const spot = returning ? read() : null;
-    returning = false;
+    const spot = returning || popped ? read() : null;
+    const here = window.location.pathname + window.location.search;
+    const asked = returning;
+    returning = popped = false;
 
-    return spot;
+    return asked || spot?.url === here ? spot : null;
 };

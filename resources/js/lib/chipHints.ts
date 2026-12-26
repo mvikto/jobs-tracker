@@ -39,6 +39,18 @@ export const fitHint = (card: Card) => {
 export const remoteHint = (card: Card) =>
     REMOTE[card.remote_policy_type ?? ''] ?? REMOTE.unknown;
 
+/** The chips in words, a line each: for the keyboard and for screen readers, who meet the card's link first. */
+export const cardSummary = (card: Card) =>
+    [
+        eligibilityHint(card),
+        card.fit_score === null
+            ? ''
+            : `Fit ${card.fit_score}: ${fitHint(card)}`,
+        card.remote_policy_type ? remoteHint(card) : '',
+    ]
+        .filter(Boolean)
+        .join('\n');
+
 export const HINTS = {
     distance: 'Office to your home',
     days: 'Days in this column',

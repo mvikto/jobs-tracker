@@ -1,6 +1,8 @@
 /** Small JSON calls that must not touch the page (the chat, the activity check). Pages go through Inertia. */
 type Route = { url: string; method: string };
 
+export const NO_ANSWER = 'The app does not answer. Is it still running?';
+
 export class ApiError extends Error {
     constructor(
         message: string,

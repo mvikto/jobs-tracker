@@ -6,11 +6,12 @@ import { api } from '@/lib/api';
 import { framed, heard, tell, tellFrames } from '@/lib/framed';
 import type { PageChange } from '@/lib/pageApp';
 import { runScript } from '@/lib/pageApp';
+import { createGuard, readNotes } from '@/lib/scriptGuard';
 import { board } from '@/routes';
 import { update } from '@/routes/page-changes';
 
-/** Kept while a script starts. Still there on the next load: the script never came back and froze the page. */
-const STARTING = 'page-change-starting';
+/** Where the changes are listed. None applies there. */
+const LIST = 'settings/Appearance';
 
 const styleOf = (id: number) =>
     document.querySelector(`style[data-page-change="${id}"]`);
@@ -24,12 +25,17 @@ export const refreshPageChanges = () => {
     tellFrames({ kind: 'changes' });
 };
 
+/** A script ran since the app was loaded. It may have left anything behind; only a new page is surely without it. */
+let ran = false;
+export const reloadAfterScripts = () => {
+    if (ran) window.location.reload();
+};
+
 export const switchPageChange = async (
     change: Pick<PageChange, 'id' | 'js'>,
     enabled: boolean,
 ) => {
     await api(update(change.id), { enabled });
-    // A script may have left anything behind; only a new page is surely without it.
     if (!enabled && change.js) window.location.reload();
     else refreshPageChanges();
 };
@@ -44,57 +50,82 @@ export const startEffect = (id: number, event: string) =>
 /** Lays Clippy's saved changes over every page they are for. Called once, by the layout. */
 export function usePageChanges() {
     const page = usePage();
-    const running = new Map<number, () => void>();
-    let frozen: number | null = null;
-    let shown = '';
+    const guard = createGuard();
+    /** By id; one-off scripts have a key of their own. A script stays while its place does. */
+    const running = new Map<
+        number | symbol,
+        { stop: () => void; at: string }
+    >();
+    const frozen = new Set<number>();
+    let unclear: number[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const start = (change: PageChange) => {
-        const key = STARTING + window.name;
-        sessionStorage.setItem(key, String(change.id));
-        const stop = runScript(change);
-        sessionStorage.removeItem(key);
+    // What the server said last. A page that comes back with the browser's Back button brings the changes of its time.
+    const listed = (): PageChange[] =>
+        page.component === LIST
+            ? ((page.props.changes as PageChange[] | undefined) ?? []).filter(
+                  (c) => c.enabled && !c.once,
+              )
+            : page.props.pageChanges;
+    let changes: PageChange[] = [];
 
-        return stop;
-    };
-    const stopAll = () => {
-        running.forEach((stop) => stop());
-        running.clear();
+    /** What is above the whole app goes on from page to page; the rest belongs to the page it was started on. */
+    const placeOf = ({ overlay }: Pick<PageChange, 'overlay'>) =>
+        overlay ? 'app' : `${page.component}|${page.url.split('?')[0]}`;
+
+    const style = (here: PageChange[]) => {
+        document
+            .querySelectorAll<HTMLElement>('style[data-page-change]')
+            .forEach((el) => {
+                const id = Number(el.dataset.pageChange);
+                if (!here.some((c) => c.id === id && c.css)) el.remove();
+            });
+        for (const { id, css } of here) {
+            if (!css || styleOf(id)) continue;
+            const el = document.createElement('style');
+            el.dataset.pageChange = String(id);
+            el.textContent = css;
+            document.head.append(el);
+        }
     };
 
     const apply = () => {
         // For Clippy, who may be asked in another window about this page.
         document.documentElement.dataset.page = page.component;
-        const here = page.props.pageChanges.filter(
-            (c) =>
-                c.id !== frozen &&
-                !(c.overlay && framed) &&
-                (c.component === null || c.component === page.component),
-        );
-        const now = [
-            page.component,
-            page.url.split('?')[0],
-            ...here.map((c) => c.id),
-        ].join('|');
-        if (now === shown) return; // only the page's data was loaded again
-        shown = now;
+        const away = page.component === LIST;
+        const here = away
+            ? []
+            : changes.filter(
+                  (c) =>
+                      !frozen.has(c.id) &&
+                      !(c.overlay && framed) &&
+                      (c.component === null || c.component === page.component),
+              );
+        style(here);
 
-        document
-            .querySelectorAll<HTMLElement>('style[data-page-change]')
-            .forEach((style) => {
-                const id = Number(style.dataset.pageChange);
-                if (!here.some((c) => c.id === id && c.css)) style.remove();
-            });
-        for (const { id, css } of here) {
-            if (!css || styleOf(id)) continue;
-            const style = document.createElement('style');
-            style.dataset.pageChange = String(id);
-            style.textContent = css;
-            document.head.append(style);
+        for (const [id, { stop, at }] of running) {
+            const change = here.find((c) => c.id === id);
+            const stays =
+                typeof id === 'symbol'
+                    ? !away &&
+                      (at === 'app' || at === placeOf({ overlay: false }))
+                    : change && at === placeOf(change);
+            if (stays) continue;
+            running.delete(id);
+            stop();
         }
+        // Whatever a script did without `app` ends only with the page. Windows on the desktop may hold unsaved text.
+        if (away && ran && !framed && window.length === 0) {
+            window.location.reload();
 
-        stopAll();
+            return;
+        }
         for (const change of here) {
-            if (change.js) running.set(change.id, start(change));
+            if (!change.js || running.has(change.id)) continue;
+            if (unclear.includes(change.id)) continue;
+            ran = true;
+            const stop = guard.watch(change, () => runScript(change));
+            running.set(change.id, { stop, at: placeOf(change) });
         }
         if (due && running.has(due.id)) {
             const { event, until } = due;
@@ -105,31 +136,71 @@ export function usePageChanges() {
         }
     };
 
-    onMounted(() => {
-        const key = STARTING + window.name;
-        const id = Number(sessionStorage.getItem(key));
-        sessionStorage.removeItem(key);
-        const culprit = page.props.pageChanges.find((c) => c.id === id);
-        if (culprit) {
-            frozen = culprit.id;
-            void api(update(culprit.id), { enabled: false }).catch(() => {});
-            toast.error(
-                `“${culprit.title}” froze this page, so it is switched off now.`,
-            );
+    /** Switches off what froze another page, and says so. */
+    const checkNotes = () => {
+        const { guilty, unclear: young, wait } = readNotes();
+        unclear = young;
+        clearTimeout(timer);
+        if (wait) {
+            timer = setTimeout(() => {
+                checkNotes();
+                apply();
+            }, wait + 100);
         }
+        if (!guilty.length) return;
+        for (const { id } of guilty) {
+            frozen.add(id);
+            void api(update(id), { enabled: false })
+                .then(() => page.component === LIST && reload())
+                .catch(() => {});
+        }
+        const names = guilty.map((c) => `“${c.title}”`).join(' and ');
+        toast.error(
+            guilty.length === 1
+                ? `${names} froze a page, so it is switched off now.`
+                : `${names} were starting when a page froze, so they are switched off now. Switch them on one by one.`,
+            { duration: 12_000 },
+        );
+    };
+
+    onMounted(() => {
+        changes = listed();
+        checkNotes();
         apply();
     });
     // After the new page is drawn.
-    watch(
-        () => [page.component, page.url, page.props.pageChanges],
-        () => apply(),
-        { flush: 'post' },
-    );
+    watch(() => [page.component, page.url], apply, { flush: 'post' });
+    const asked = new Set<string>();
+    const forget = [
+        router.on('start', ({ detail: { visit } }) => {
+            const { id, only } = visit;
+            if (!only.length || only.includes('pageChanges')) asked.add(id);
+        }),
+        router.on('success', ({ detail: { visitId } }) => {
+            if (!visitId || !asked.delete(visitId)) return;
+            changes = listed();
+            // Off on the server by now. If the owner switches it on again, they know best.
+            for (const one of frozen)
+                if (!changes.some((c) => c.id === one)) frozen.delete(one);
+            apply();
+        }),
+        router.on('navigate', ({ detail: { type } }) => {
+            if (type === 'history' && page.component === LIST) reload();
+        }),
+    ];
+    useEventListener('pagehide', guard.clear);
     useEventListener('message', (event: MessageEvent) => {
         const message = heard(event);
         if (message?.kind === 'changes') reload();
         // A one-off, asked for in the chat: it runs in the window in front.
-        if (message?.kind === 'run') runScript(message.change);
+        if (message?.kind === 'run') {
+            ran = true;
+            const stop = runScript(message.change);
+            running.set(Symbol(message.change.title), {
+                stop,
+                at: placeOf(message.change),
+            });
+        }
         if (message?.kind === 'start') {
             const { id, event: name } = message;
             if (running.has(id)) window.dispatchEvent(new Event(name));
@@ -139,5 +210,11 @@ export function usePageChanges() {
             }
         }
     });
-    onBeforeUnmount(stopAll);
+    onBeforeUnmount(() => {
+        clearTimeout(timer);
+        guard.clear();
+        forget.forEach((off) => off());
+        running.forEach(({ stop }) => stop());
+        running.clear();
+    });
 }

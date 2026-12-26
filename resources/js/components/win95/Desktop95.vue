@@ -8,7 +8,14 @@ import {
     useLocalStorage,
     useSessionStorage,
 } from '@vueuse/core';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    onMounted,
+    ref,
+    watch,
+} from 'vue';
 import { toast } from 'vue-sonner';
 import AppLogoIcon from '@/components/AppLogoIcon.vue';
 import { useSidebar } from '@/components/ui/sidebar';
@@ -16,17 +23,22 @@ import { SIDEBAR_WIDTH } from '@/components/ui/sidebar/utils';
 import DesktopIcons95 from '@/components/win95/DesktopIcons95.vue';
 import Window95 from '@/components/win95/Window95.vue';
 import WindowButtons95 from '@/components/win95/WindowButtons95.vue';
-import { useActivity } from '@/composables/useActivity';
+import {
+    askActivity,
+    reloadPage,
+    useActivity,
+} from '@/composables/useActivity';
 import {
     placeWindow,
     releaseWindow,
+    SMALLEST,
     useWindowDrag,
 } from '@/composables/useWindowDrag';
 import type { DesktopMessage } from '@/lib/framed';
 import { heard, setFrontFrame, tell } from '@/lib/framed';
 import { redrawScrollbars } from '@/lib/pageScroll';
 import type { Desk, Rect } from '@/lib/windowRect';
-import { fitRect } from '@/lib/windowRect';
+import { fitRect, moveRect, resizeRect } from '@/lib/windowRect';
 import { board, dashboard } from '@/routes';
 import type { BreadcrumbItem } from '@/types';
 
@@ -51,8 +63,16 @@ const MOST = 6;
 const TASKBAR = 30;
 
 const page = usePage();
-const { open, isMobile, peek, openMobile, holdPanel, setOpen, setOpenMobile } =
-    useSidebar();
+const {
+    open,
+    isMobile,
+    peek,
+    openMobile,
+    holdPanel,
+    hidePanel,
+    setOpen,
+    setOpenMobile,
+} = useSidebar();
 const { activity } = useActivity();
 
 const store = { initOnMounted: true, serializer: StorageSerializers.object };
@@ -67,6 +87,8 @@ const closed = ref(false);
 /** The windows from back to front. */
 const order = ref<string[]>([MAIN]);
 const ready = ref(false);
+/** The screen has been wide enough for windows. They then stay loaded, though out of sight, while it is not. */
+const wide = ref(false);
 
 const title = computed(
     () => props.breadcrumbs.at(-1)?.title ?? page.props.name,
@@ -78,6 +100,7 @@ const tasks = computed(() => [
     ...extras.value,
 ]);
 const front = computed(() => {
+    if (isMobile.value) return MAIN;
     const shown = tasks.value.filter((t) => !t.minimized).map((t) => t.id);
 
     return order.value.findLast((id) => shown.includes(id)) ?? null;
@@ -150,9 +173,16 @@ const arrange = () => {
 watch([shape, isMobile, minimized, closed, front, order, left], arrange, {
     flush: 'post',
 });
+// Windows shrink with the browser, and get their size back with it.
+const resizes = ref(0);
+const fitted = (w: Extra) => {
+    void resizes.value; // so that it is worked out again
+
+    return fitRect(w.rect, desk());
+};
 useEventListener(defaultWindow, 'resize', () => {
     arrange();
-    for (const w of extras.value) w.rect = fitRect(w.rect, desk());
+    resizes.value++;
 });
 
 const extra = (id: string | undefined) => extras.value.find((w) => w.id === id);
@@ -166,10 +196,22 @@ const toggle = (id: string) => {
         };
     raise(id);
 };
+/** Focus goes along to the window that is now in front, so that the keyboard is never left on something gone. */
+const focusFront = async () => {
+    await nextTick();
+    const id = front.value;
+    const el =
+        id === null
+            ? document.querySelector<HTMLElement>("[data-slot='start']")
+            : (frames.get(id) ?? mainWindow());
+    if (id === MAIN) el?.setAttribute('tabindex', '-1');
+    el?.focus({ preventScroll: true });
+};
 const minimize = (id: string) => {
     const w = extra(id);
     if (w) w.minimized = true;
     else minimized.value = true;
+    void focusFront();
 };
 const show = (id: string) => {
     const w = extra(id);
@@ -182,11 +224,27 @@ const show = (id: string) => {
 };
 const close = (id: string) => {
     if (id === MAIN) closed.value = true;
+    else order.value = order.value.filter((o) => o !== id);
     missed.delete(id);
     extras.value = extras.value.filter((w) => w.id !== id);
+    void focusFront();
 };
-const pressTask = (id: string) =>
-    front.value === id ? minimize(id) : show(id);
+const pressTask = (id: string) => {
+    if (front.value === id) return minimize(id);
+    show(id);
+    void focusFront();
+};
+/** The arrow keys on a window's buttons move it, with Shift they resize it. */
+const nudge = (id: string, x: number, y: number, resize: boolean) => {
+    const w = extra(id);
+    if ((w ?? shape.value).maximized) return;
+    const from = fitRect(w?.rect ?? shape.value.rect ?? usual(), desk());
+    const rect = resize
+        ? resizeRect(from, 'se', x, y, SMALLEST, desk())
+        : moveRect(from, x, y, desk());
+    if (w) w.rect = rect;
+    else shape.value = { rect, maximized: false };
+};
 
 useWindowDrag({
     // Dialogs and Clippy's chat lie over the panel.
@@ -214,6 +272,12 @@ useWindowDrag({
     titleDoubleClicked: (el) => el.dataset.window && toggle(el.dataset.window),
 });
 
+useEventListener(defaultDocument, 'focusin', ({ target }: FocusEvent) => {
+    const id = (target as Element).closest<HTMLElement>('[data-window]')
+        ?.dataset.window;
+    if (id) raise(id);
+});
+
 // Start: every entry opens a window, or brings the one with that page to the front.
 const pathOf = (url: string) => {
     const path = new URL(url, window.location.origin).pathname;
@@ -231,7 +295,7 @@ const openPage = (url: string) => {
 
         return;
     }
-    const id = `window-${Date.now()}`;
+    const id = `window-${Date.now()}-${extras.value.length}`;
     extras.value = [
         ...extras.value,
         {
@@ -261,6 +325,7 @@ useEventListener(
         event.preventDefault(); // which also keeps the link itself from navigating
         openPage(link.pathname + link.search);
         hold(false);
+        void focusFront();
     },
     { capture: true },
 );
@@ -268,7 +333,8 @@ useEventListener(
 const held = ref(false);
 const hold = (on: boolean) => {
     held.value = on;
-    holdPanel(on);
+    if (on) holdPanel(true);
+    else hidePanel();
 };
 const startShown = computed(() =>
     isMobile.value ? openMobile.value : open.value || peek.value,
@@ -278,6 +344,25 @@ const start = () => {
     else if (open.value) setOpen(false);
     else hold(!held.value);
 };
+/** With the keyboard the first entry has the focus at once, as the menu is far from its button in the page. */
+const startByKey = async () => {
+    await nextTick();
+    if (held.value)
+        document
+            .querySelector<HTMLElement>("[data-slot='sidebar-panel'] a[href]")
+            ?.focus();
+};
+useEventListener(
+    defaultDocument,
+    'keydown',
+    (event: KeyboardEvent) => {
+        if (event.key !== 'Escape' || !held.value) return;
+        if (document.querySelector('[role=menu]')) return; // that one closes first
+        document.querySelector<HTMLElement>("[data-slot='start']")?.focus();
+        hold(false);
+    },
+    { capture: true },
+);
 useEventListener(defaultDocument, 'pointerdown', (event: PointerEvent) => {
     const inside = (event.target as Element | null)?.closest?.(
         '[data-slot=sidebar-panel], [data-slot=taskbar], [role=menu]',
@@ -285,7 +370,7 @@ useEventListener(defaultDocument, 'pointerdown', (event: PointerEvent) => {
     if (held.value && !inside) hold(false);
 });
 watch(
-    () => page.url,
+    () => page.url.split('?')[0], // a search in a window behind must not bring it to the front
     () => {
         if (held.value) hold(false);
         show(MAIN);
@@ -326,13 +411,14 @@ useEventListener('message', (event: MessageEvent) => {
     if (message.kind === 'page') {
         w.title = message.title;
         w.url = message.url;
+        askActivity(); // that page may have started something
     }
     if (message.kind === 'front') {
         raise(w.id);
         if (held.value) hold(false);
     }
     if (message.kind === 'changed') {
-        router.reload();
+        reloadPage('all');
         tellOthers(w.id);
     }
 });
@@ -369,9 +455,11 @@ const tick = () => {
 onMounted(() => {
     order.value = [...extras.value.map((w) => w.id), MAIN];
     ready.value = true;
+    wide.value = !isMobile.value;
     arrange();
     tick();
 });
+watch(isMobile, (small) => (wide.value ||= !small));
 // Another theme: the page goes back into the normal layout.
 onBeforeUnmount(() => {
     clearTimeout(timer);
@@ -388,27 +476,30 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <template v-if="ready && !isMobile">
-        <DesktopIcons95 :covered="covered" @open="openPage" />
+    <template v-if="ready && wide">
+        <DesktopIcons95 v-if="!isMobile" :covered="covered" @open="openPage" />
         <Window95
             v-for="w in extras"
+            v-show="!isMobile"
             :key="w.id"
             v-bind="w"
-            :rect="fitRect(w.rect, desk())"
+            :rect="fitted(w)"
             :active="front === w.id"
             :depth="depth(w.id)"
             @minimize="minimize(w.id)"
             @toggle="toggle(w.id)"
             @close="close(w.id)"
+            @nudge="(...by) => nudge(w.id, ...by)"
             @frame="keepFrame(w.id, $event)"
         />
-        <Teleport to="[data-slot='page-header']">
+        <Teleport v-if="!isMobile" to="[data-slot='page-header']">
             <WindowButtons95
                 :maximized="mainMaximized"
                 :name="title"
                 @minimize="minimize(MAIN)"
                 @toggle="toggle(MAIN)"
                 @close="close(MAIN)"
+                @nudge="(...by) => nudge(MAIN, ...by)"
             />
         </Teleport>
     </template>
@@ -418,7 +509,7 @@ onBeforeUnmount(() => {
             data-slot="start"
             :aria-expanded="startShown"
             :data-pressed="startShown"
-            @click="start"
+            @click="(start(), $event.detail || startByKey())"
         >
             <AppLogoIcon class="size-4 fill-current" />Start
         </button>

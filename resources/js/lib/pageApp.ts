@@ -35,6 +35,33 @@ export const placeOf = ({ component }: Pick<PageChange, 'component'>) =>
 export const eventOf = ({ js }: Pick<PageChange, 'js'>): string | null =>
     js?.match(/app\.on\(\s*window\s*,\s*(['"`])(clippy-[\w-]+)\1/)?.[2] ?? null;
 
+// Elements that run or load something of their own.
+const LOADERS = 'script, iframe, frame, object, embed, base, meta, link';
+/** An attribute that runs code by itself, such as onerror or a javascript: address. */
+export const runsCode = (name: string, value: string) =>
+    /^on/i.test(name) ||
+    /^srcdoc$/i.test(name) ||
+    // A browser skips spaces and control characters in front of and inside the name of the scheme.
+    // eslint-disable-next-line no-control-regex
+    /^(javascript|vbscript):/i.test(value.replace(/[\u0000-\u0020]/g, ''));
+/**
+ * Takes out what would run by itself. A script may put text from the page into its HTML, and that can be from a job ad
+ * or an email.
+ */
+const makeSafe = (content: DocumentFragment) => {
+    for (const el of content.querySelectorAll('*')) {
+        const target = el.getAttribute('attributeName') ?? '';
+        if (el.matches(LOADERS) || /href$|^on/i.test(target)) {
+            el.remove();
+            continue;
+        }
+        for (const name of el.getAttributeNames())
+            if (runsCode(name, el.getAttribute(name) ?? ''))
+                el.removeAttribute(name);
+        if (el instanceof HTMLTemplateElement) makeSafe(el.content);
+    }
+};
+
 const PAGE = "[data-slot='sidebar-inset']";
 /** Clippy stays as he is, and what a script added is not looked at again. */
 const HANDS_OFF = "[data-slot='clippy'], [data-clippy-added]";
@@ -50,6 +77,13 @@ const createApp = () => {
     };
 
     return {
+        /** setInterval as the script sees it: one it forgot to stop would run on after the page was left. */
+        setInterval: (...of: Parameters<typeof window.setInterval>) => {
+            const timer = window.setInterval(...of);
+            cleanup(() => window.clearInterval(timer));
+
+            return timer;
+        },
         app: {
             root: document.querySelector(PAGE) ?? document.body,
             each(selector: string, fn: (el: Element) => void) {
@@ -72,6 +106,7 @@ const createApp = () => {
             add(parent: Element, position: InsertPosition, html: string) {
                 const holder = document.createElement('template');
                 holder.innerHTML = html.trim();
+                makeSafe(holder.content);
                 let el = holder.content.firstElementChild;
                 if (!el || holder.content.childNodes.length > 1) {
                     el = document.createElement('div');
@@ -114,23 +149,27 @@ const createApp = () => {
     };
 };
 
-const AsyncFunction = (async () => {}).constructor as new (
-    ...source: string[]
-) => (app: ReturnType<typeof createApp>['app']) => Promise<unknown>;
+type App = ReturnType<typeof createApp>;
+const compile = (js: string) =>
+    new Function(
+        'app',
+        'setInterval',
+        `return (async () => {\n${js}\n})()`,
+    ) as (app: App['app'], setInterval: App['setInterval']) => Promise<unknown>;
 
 /** Runs a script on this page and returns what stops it. A mistake in it is shown, and leaves the page alone. */
 export const runScript = ({
     title,
     js,
 }: Pick<PageChange, 'title' | 'js'>): (() => void) => {
-    const { app, stop } = createApp();
+    const { app, setInterval, stop } = createApp();
     const failed = (error: unknown) => {
         console.error(error);
         const why = error instanceof Error ? error.message : String(error);
         toast.error(`“${title}” hit a mistake: ${why}. Ask Clippy to fix it.`);
     };
     try {
-        new AsyncFunction('app', js ?? '')(app).then((result) => {
+        compile(js ?? '')(app, setInterval).then((result) => {
             if (typeof result === 'function') {
                 app.cleanup(result as () => void);
             }

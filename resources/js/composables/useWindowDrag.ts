@@ -3,6 +3,9 @@ import { onBeforeUnmount } from 'vue';
 import type { Desk, Edges, Rect, Size } from '@/lib/windowRect';
 import { edgesAt, moveRect, resizeRect } from '@/lib/windowRect';
 
+/** A page's window gets no smaller than this. */
+export const SMALLEST: Size = { w: 360, h: 200 };
+
 /** What can be moved by its title and resized by its frame, the topmost first. */
 const WINDOWS = [
     {
@@ -18,7 +21,7 @@ const WINDOWS = [
     {
         window: '[data-window]',
         title: "[data-slot='page-header'], [data-slot='window-title']",
-        min: { w: 360, h: 200 },
+        min: SMALLEST,
     },
 ];
 const CONTROLS = 'a[href], button, input, select, textarea, label';
@@ -107,6 +110,7 @@ export function useWindowDrag(options: Options) {
     };
 
     useEventListener(defaultDocument, 'pointerdown', (event: PointerEvent) => {
+        if (grab && grab.pointer !== event.pointerId) return; // a second finger
         const hit = event.button === 0 ? under(event) : null;
         if (!hit) return;
         options.pressed?.(hit.el);
@@ -132,6 +136,8 @@ export function useWindowDrag(options: Options) {
         }
         // A second finger, or a page script that sends movements of its own, must not pull the window along.
         if (event.pointerId !== grab.pointer) return;
+        // Let go where the page could not see it.
+        if (event.buttons === 0) return drop();
         const dx = event.clientX - grab.x;
         const dy = event.clientY - grab.y;
         if (!grab.moving) {
@@ -158,7 +164,7 @@ export function useWindowDrag(options: Options) {
                 : moveRect(grab.from, dx, dy, options.desk(grab.el)),
         );
     });
-    const drop = () => {
+    function drop() {
         const dropped = grab;
         grab = null;
         delete root.dataset.w95Drag;
@@ -166,8 +172,12 @@ export function useWindowDrag(options: Options) {
         if (dropped?.moving) {
             options.dropped?.(dropped.el, boundsOf(dropped.el));
         }
-    };
-    useEventListener(defaultDocument, ['pointerup', 'pointercancel'], drop);
+    }
+    useEventListener(
+        defaultDocument,
+        ['pointerup', 'pointercancel'],
+        (event: PointerEvent) => event.pointerId === grab?.pointer && drop(),
+    );
     useEventListener(defaultDocument, 'dblclick', (event: MouseEvent) => {
         const hit = under(event);
         if (hit?.onTitle && !hit.edges) options.titleDoubleClicked?.(hit.el);

@@ -111,9 +111,11 @@ const tab = (on: boolean) =>
         >
             <div class="flex items-center justify-between gap-4">
                 <h2 class="font-medium">New version</h2>
-                <div class="flex gap-1">
+                <div class="flex gap-1" role="group" aria-label="Add the CV as">
                     <button
                         type="button"
+                        data-slot="toggle"
+                        :aria-pressed="source === 'file'"
                         :class="tab(source === 'file')"
                         @click="source = 'file'"
                     >
@@ -121,6 +123,8 @@ const tab = (on: boolean) =>
                     </button>
                     <button
                         type="button"
+                        data-slot="toggle"
+                        :aria-pressed="source === 'text'"
                         :class="tab(source === 'text')"
                         @click="source = 'text'"
                     >
@@ -129,7 +133,8 @@ const tab = (on: boolean) =>
                 </div>
             </div>
 
-            <div v-if="source === 'file'" class="grid content-start gap-2">
+            <!-- Hidden, not gone: the browser would forget which file was chosen. -->
+            <div v-show="source === 'file'" class="grid content-start gap-2">
                 <Label for="cv-file"
                     >CV file ({{ extensions.join(', ') }}, max 10 MB)</Label
                 >
@@ -141,7 +146,7 @@ const tab = (on: boolean) =>
                 </p>
                 <InputError :message="form.errors.file" />
             </div>
-            <div v-else class="grid content-start gap-2">
+            <div v-show="source === 'text'" class="grid content-start gap-2">
                 <Label for="cv-text">CV text or Markdown</Label>
                 <Textarea id="cv-text" v-model="form.text" rows="12" />
                 <InputError :message="form.errors.text" />

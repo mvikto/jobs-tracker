@@ -156,7 +156,7 @@ const lookAt = (seconds: number): [number, number] => {
     if ((held.value || flight) && speed > 0.15) {
         return [v.x / Math.max(speed, 0.6), v.y / Math.max(speed, 0.6)];
     }
-    const own = gazeOf(mood.value, seconds) ?? glance;
+    const own = gazeOf(mood.value, calmly() ? 0 : seconds) ?? glance;
     if (own) return own;
     if (!pointer || !el.value) return [0, 0.1];
     const box = el.value.getBoundingClientRect();
@@ -265,10 +265,14 @@ let lifeTimer: ReturnType<typeof setTimeout> | undefined;
 const live = () => {
     lifeTimer = setTimeout(
         () => {
-            if (!defaultDocument?.hidden && mood.value !== 'asleep') {
+            if (
+                !defaultDocument?.hidden &&
+                mood.value !== 'asleep' &&
+                !calmly()
+            ) {
                 blinkAt = performance.now();
                 glance =
-                    mood.value === 'calm' && Math.random() < 0.35
+                    mood.value === 'calm' && !calmly() && Math.random() < 0.35
                         ? [Math.random() * 1.6 - 0.8, Math.random() - 0.5]
                         : null;
                 wake();
@@ -369,8 +373,8 @@ const drop = (event: PointerEvent) => {
     }
     wake();
 };
-const press = () => {
-    if (dragged) return; // the end of a drag is no click
+const press = (event: MouseEvent) => {
+    if (dragged && event.detail > 0) return; // the end of a drag is no click; a key press (0) is
     const now = Date.now();
     pokes = [...pokes.filter((at) => now - at < 1800), now];
     if (pokes.length > 3) {

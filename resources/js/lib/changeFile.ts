@@ -28,7 +28,8 @@ export const readChange = (text: string): SharedChange => {
     if (file.version !== VERSION) {
         throw new Error('This script was made with a newer Jobs Tracker.');
     }
-    const { title, component = null } = file;
+    const { title } = file;
+    const component = file.component || null;
     const css = code(file.css);
     const js = code(file.js);
     if (

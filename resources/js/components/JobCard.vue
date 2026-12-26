@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
 import { Check, Undo2, X, Zap } from '@lucide/vue';
+import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { useActivity } from '@/composables/useActivity';
 import HighlightText from '@/components/HighlightText.vue';
 import StepPicker from '@/components/StepPicker.vue';
-import { eligibilityHint, fitHint, HINTS, remoteHint } from '@/lib/chipHints';
+import {
+    cardSummary,
+    eligibilityHint,
+    fitHint,
+    HINTS,
+    remoteHint,
+} from '@/lib/chipHints';
 import {
     eligibilityClass,
     reasonClass,
@@ -33,6 +40,8 @@ export type JobCardData = {
     } | null;
     remote_policy_type: string | null;
     assessment_status: string | null;
+    /** Claude Code is at work on it (its checks stay "waiting" until they are done). */
+    running?: boolean;
     days_in_stage: number;
     step?: string | null;
     closed_reason?: string | null;
@@ -56,7 +65,7 @@ export type JobCardData = {
     reminder?: boolean;
 };
 
-defineProps<{
+const props = defineProps<{
     card: JobCardData;
     /** Search words to mark in the title and company. */
     highlight?: { title: string[]; company: string[] };
@@ -68,14 +77,24 @@ const { paused } = useActivity();
 const label = (v: string) => v.replaceAll('_', ' ');
 const post = (route: { url: string; method: 'post' }) =>
     router.visit(route, { preserveScroll: true });
+
+const busy = computed(
+    () => props.card.assessment_status === 'queued' || !!props.card.running,
+);
+const summary = computed(() => cardSummary(props.card));
 </script>
 
 <template>
     <div
-        class="rounded-md border bg-card p-3 text-sm shadow-xs"
+        class="rounded-md border bg-card p-3 text-sm wrap-anywhere shadow-xs"
         data-test="job-card"
     >
-        <Link :href="show(card.id)" class="font-medium hover:underline">
+        <Link
+            :href="show(card.id)"
+            class="font-medium hover:underline"
+            :data-focus-hint="summary || undefined"
+            :aria-description="summary || undefined"
+        >
             <HighlightText
                 :text="card.title ?? 'Untitled job'"
                 :terms="highlight?.title"
@@ -115,7 +134,7 @@ const post = (route: { url: string; method: 'post' }) =>
                 >{{ label(card.eligibility) }}</Badge
             >
             <Badge
-                v-if="card.eligibility && card.assessment_status === 'queued'"
+                v-if="card.eligibility && busy"
                 variant="secondary"
                 :data-hint="HINTS.checkingAgain"
                 :aria-description="HINTS.checkingAgain"
@@ -129,9 +148,7 @@ const post = (route: { url: string; method: 'post' }) =>
                 >check failed</Badge
             >
             <Badge
-                v-else-if="
-                    !card.eligibility && card.assessment_status === 'queued'
-                "
+                v-else-if="!card.eligibility && busy"
                 variant="secondary"
                 :data-hint="paused ? HINTS.assessingPaused : HINTS.assessing"
                 :aria-description="
