@@ -50,7 +50,16 @@ How the parts fit together, with diagrams of each flow: [docs/ARCHITECTURE.md](d
   and can be undone from the card. A rule never puts a job back where you moved it from, and never takes a job out of
   Interviewing or Offer by itself.
 - **Reads your CV** (PDF, DOCX, ODT, Markdown or text), keeps versions, and extracts skills, languages and domains
-  for matching.
+  for matching. After a new CV or a changed profile, one button checks the jobs on the board again.
+- **Stops spending on command.** "Pause AI" at the top of every page holds everything that uses Claude: job checks,
+  replies, CV reading and the chat. New jobs are still fetched and wait; "Resume" picks the work up again.
+- **Has an assistant with a temper.** Clippy, a paperclip in the corner, answers questions about your board and
+  changes the app's pages for you: "make the job cards more compact", "highlight jobs above 80". Every change is
+  saved, shows its code and has an Undo. He can be dragged, thrown and switched off (Settings → Appearance).
+- **Themes:** light, dark, system, and Windows 95 with movable windows, a Start menu and a desktop.
+
+If a change of Clippy's ever makes a page unusable, open `/settings/appearance`: no change applies there, and each one
+can be switched off or deleted.
 
 ## Two ways to run the assessments
 
