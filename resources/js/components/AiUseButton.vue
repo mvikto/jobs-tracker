@@ -39,7 +39,7 @@ const toggle = () =>
         :title="
             paused
                 ? 'Nothing uses your Claude tokens now. Resume to check the jobs and replies that wait.'
-                : 'Stop job checks, replies and CV reading from using your Claude tokens'
+                : 'Stop job checks, replies, CV reading and Clippy from using your Claude tokens'
         "
         data-test="ai-use"
         @click="toggle"

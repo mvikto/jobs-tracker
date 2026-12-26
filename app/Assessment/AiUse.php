@@ -18,7 +18,7 @@ use App\Models\Profile;
 use Carbon\CarbonInterface;
 
 /**
- * The owner's switch for everything that spends Claude tokens: job checks, replies, CV reading and keywords.
+ * The owner's switch for everything that spends Claude tokens: job checks, replies, CV reading, keywords and Clippy.
  * While paused, ClaudeGateway and ClaudeCodeCli refuse to call Claude, and the queue's jobs leave their rows as they
  * are. Resuming hands exactly that held work out again.
  */

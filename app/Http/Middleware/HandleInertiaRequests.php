@@ -3,7 +3,10 @@
 namespace App\Http\Middleware;
 
 use App\Activity\BackgroundActivity;
+use App\Clippy\PageCoder;
+use App\Models\AppSetting;
 use App\Models\MailMessage;
+use App\Models\PageChange;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Middleware;
@@ -45,9 +48,13 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user(),
             ],
             'repliesNeedingYou' => fn () => $request->user() === null ? 0 : MailMessage::needingOwner()->count(),
-            // What runs in the background, and whether AI use is paused.
+            // What runs in the background, whether AI use is paused, and whether the paperclip is shown.
             // Also with partial reloads: it carries the version that the page's data belongs to.
             'activity' => Inertia::always(fn () => $request->user() === null ? null : BackgroundActivity::current()),
+            'clippy' => fn () => $request->user() !== null && AppSetting::current()->clippy_enabled,
+            // What Clippy changed on the pages. Not on the page that lists these changes: it must always work.
+            'pageChanges' => fn () => $request->user() === null || $request->routeIs('appearance.edit')
+                ? [] : PageChange::applied($request->user())->get()->map(PageCoder::row(...)),
             // Pinned open. Not pinned (the default): the side panel comes out when the pointer is at the left edge.
             'sidebarOpen' => $request->cookie('sidebar_state') === 'true',
         ];

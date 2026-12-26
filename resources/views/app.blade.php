@@ -47,6 +47,12 @@
         @fonts
 
         @vite(['resources/css/app.css', 'resources/js/app.ts', "resources/js/pages/{$page['component']}.vue"])
+        {{-- What Clippy changed about this page, before anything is drawn; see composables/usePageChanges.ts --}}
+        @foreach ($page['props']['pageChanges'] ?? [] as $change)
+            @if ($change['css'] !== null && in_array($change['component'], [null, $page['component']], true))
+                <style data-page-change="{{ $change['id'] }}">{!! str_replace('</', '<\/', $change['css']) !!}</style>
+            @endif
+        @endforeach
         <x-inertia::head>
             <title>{{ config('app.name', 'Jobs Tracker') }}</title>
         </x-inertia::head>

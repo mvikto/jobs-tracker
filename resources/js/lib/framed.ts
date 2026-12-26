@@ -1,7 +1,8 @@
 import type { Activity } from '@/composables/useActivity';
+import type { PageChange } from '@/lib/pageApp';
 
 // The Windows 95 desktop shows further pages in windows of their own, each an iframe with the whole app in it. Such a
-// page draws only itself; its frame and the Start menu belong to the desktop. The two talk with messages.
+// page draws only itself; its frame, the Start menu and Clippy belong to the desktop. The two talk with messages.
 
 /** Whether this page is inside such a window. */
 export const framed = typeof window !== 'undefined' && !!window.frameElement;
@@ -16,7 +17,13 @@ export type DesktopMessage =
     /** From the desktop, which alone asks the server what runs in the background. */
     | { kind: 'activity'; activity: Activity }
     /** From the desktop: something you may show has changed. */
-    | { kind: 'reload' };
+    | { kind: 'reload' }
+    /** From the desktop: Clippy changed how pages look or work. */
+    | { kind: 'changes' }
+    /** From Clippy, to the page in front: do this once. */
+    | { kind: 'run'; change: Pick<PageChange, 'title' | 'js'> }
+    /** From Settings, to the desktop: play this saved effect. */
+    | { kind: 'start'; id: number; event: string };
 
 export const tell = (to: Window | null | undefined, message: DesktopMessage) =>
     to?.postMessage(message, window.location.origin);

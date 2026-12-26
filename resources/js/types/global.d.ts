@@ -1,5 +1,6 @@
 import type { Directive } from 'vue';
 import type { Activity } from '@/composables/useActivity';
+import type { PageChange } from '@/lib/pageApp';
 import type { Auth } from '@/types/auth';
 
 // Extend ImportMeta interface for Vite...
@@ -23,6 +24,8 @@ declare module '@inertiajs/core' {
             sidebarOpen: boolean;
             repliesNeedingYou: number;
             activity: Activity | null;
+            clippy: boolean;
+            pageChanges: PageChange[];
             [key: string]: unknown;
         };
     }

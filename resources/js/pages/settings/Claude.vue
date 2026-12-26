@@ -111,7 +111,7 @@ const submit = () =>
                     {{
                         paused
                             ? 'No Claude tokens are spent. New jobs and replies wait until you resume.'
-                            : 'Stops job checks, replies and CV reading. A check already running finishes.'
+                            : 'Stops job checks, replies, CV reading and Clippy. A check already running finishes.'
                     }}
                 </p>
             </div>
