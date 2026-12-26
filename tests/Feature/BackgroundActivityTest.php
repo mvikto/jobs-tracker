@@ -48,6 +48,43 @@ it('leaves out checks held until tomorrow by the daily limit', function () use (
     expect($keys())->toBe([]);
 });
 
+it('counts them again the next day, when their turn has come', function () use ($keys) {
+    Assessments::queue(JobPosting::create(['description' => 'one']))
+        ->update(['error' => AssessJobPosting::DAILY_LIMIT]);
+    $this->travelTo(today()->addDay()->addMinutes(10));
+
+    expect($keys())->toBe(['checks']);
+});
+
+it('measures the progress from when the check was asked for, not from when the job was added', function () {
+    AppSetting::current()->update(['assessment_mode' => AssessmentMode::ClaudeCode]);
+    $old = Assessments::queue(JobPosting::create(['description' => 'waits for the owner']));
+    $this->travel(1)->days();
+    Assessments::queue(JobPosting::create(['description' => 'checked since']))
+        ->update(['status' => AssessmentStatus::Done]);
+    $this->travel(1)->days();
+    Assessments::runInClaudeCode([$old->id]);
+
+    expect(BackgroundActivity::current()['tasks'])
+        ->toBe([['key' => 'checks', 'label' => 'Claude is checking 1 job', 'percent' => null]]);
+});
+
+it('notices that nobody works through the queue', function () {
+    config(['queue.default' => 'database']);
+    Assessments::queue(JobPosting::create(['description' => 'one']));
+    $row = ['queue' => 'default', 'payload' => '{}', 'attempts' => 0, 'created_at' => now()->timestamp];
+    DB::table('jobs')->insert([...$row, 'reserved_at' => null, 'available_at' => now()->timestamp]);
+    $before = BackgroundActivity::current();
+    expect($before['stalled'])->toBeFalse();
+
+    $this->travel(30)->seconds();
+    $now = BackgroundActivity::current();
+    expect($now['stalled'])->toBeTrue()->and($now['version'])->not->toBe($before['version']);
+
+    DB::table('jobs')->insert([...$row, 'reserved_at' => now()->timestamp, 'available_at' => now()->timestamp]);
+    expect(BackgroundActivity::current()['stalled'])->toBeFalse(); // busy with something else
+});
+
 it('shows a board being fetched with its progress', function () {
     JobBoard::for('remotive')->setStatus(JobBoard::RUNNING, 'Downloading the Remotive feed', 40);
 
@@ -92,6 +129,22 @@ it('changes its version when a page would show something new, and only then', fu
 
     $a->update(['status' => AssessmentStatus::Done]);
     expect(BackgroundActivity::current()['version'])->not->toBe($before);
+});
+
+it('changes its version when AI use is paused or a run has been given up', function () {
+    AppSetting::current()->update(['assessment_mode' => AssessmentMode::ClaudeCode]);
+    Assessments::queue(JobPosting::create(['description' => 'one']));
+    Assessments::runInClaudeCode();
+    $version = fn () => BackgroundActivity::current()['version'];
+    $running = $version();
+
+    AiUse::pause();
+    expect($version())->not->toBe($running);
+    AppSetting::current()->update(['ai_paused_at' => null]);
+    expect($version())->toBe($running);
+
+    $this->travel(31)->minutes();
+    expect($version())->not->toBe($running);
 });
 
 it('does not use up the message meant for the next page', function () {

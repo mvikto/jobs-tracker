@@ -185,9 +185,7 @@ it('shows the pending suggestion on the job page', function () {
 /** A stand-in for the claude program, so the runner has a path to run (the process itself is faked). */
 function fakeClaudeForReplies(): void
 {
-    $path = tempnam(sys_get_temp_dir(), 'claude');
-    chmod($path, 0755);
-    AppSetting::current()->update(['claude_cli_path' => $path, 'assessment_mode' => AssessmentMode::ClaudeCode]);
+    AppSetting::current()->update(['claude_cli_path' => PHP_BINARY, 'assessment_mode' => AssessmentMode::ClaudeCode]);
 }
 
 it('shows a reply found for a job before Claude has read it', function () {
@@ -244,7 +242,7 @@ it('runs Claude Code with the replies prompt and says why a reply stayed unsorte
 
     app()->call([new RunClaudeCodeReplies, 'handle']);
 
-    Process::assertRan(fn (PendingProcess $p) => str_contains(implode(' ', (array) $p->command), 'list-waiting-replies'));
+    Process::assertRan(fn (PendingProcess $p) => str_contains($p->input, 'list-waiting-replies'));
     $message->refresh();
     expect($message->run_requested_at)->toBeNull()
         ->and($message->status)->toBe(MailStatus::Waiting)
@@ -263,6 +261,7 @@ it('keeps the reason Claude Code gave when it could not run', function () {
 
 it('does not start Claude Code when nothing asked for it', function () {
     fakeClaudeForReplies();
+    Process::fake();
     MailMessage::factory()->create(['status' => MailStatus::Waiting]);
 
     app()->call([new RunClaudeCodeReplies, 'handle']);

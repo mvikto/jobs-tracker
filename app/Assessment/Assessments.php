@@ -17,6 +17,9 @@ class Assessments
     /** Model name stored on assessments that wait for Claude Code; replaced by the model that answered. */
     public const CLAUDE_CODE = 'claude-code';
 
+    /** Jobs for one run of Claude Code: a run is stopped after 20 minutes, and its tools take 100 ids at most. */
+    private const PER_RUN = 25;
+
     public static function queue(JobPosting $job, ?string $model = null): JobAssessment
     {
         $settings = AppSetting::current();
@@ -46,11 +49,35 @@ class Assessments
         $marked = JobAssessment::where('status', AssessmentStatus::Waiting)
             ->when($assessmentIds, fn ($q, array $ids) => $q->whereIn('id', $ids))
             ->update(['run_requested_at' => now(), 'run_model' => $model, 'error' => null]);
+        if ($marked > self::PER_RUN && $assessmentIds === []) {
+            $assessmentIds = array_values(JobAssessment::where('status', AssessmentStatus::Waiting)->oldest('id')
+                ->pluck('id')->map(intval(...))->all());
+        }
         if ($marked > 0 && ! AiUse::paused()) {
-            RunClaudeCodeCheck::dispatch($assessmentIds, $model);
+            self::startRuns($assessmentIds, $model);
         }
 
         return $marked;
+    }
+
+    /** @param  list<int>  $assessmentIds  empty for every waiting job */
+    public static function startRuns(array $assessmentIds, string $model): void
+    {
+        foreach (array_chunk($assessmentIds, self::PER_RUN) ?: [[]] as $some) {
+            RunClaudeCodeCheck::dispatch($some, $model);
+        }
+    }
+
+    /** After switching to Claude Code: it takes over the checks the API has not done yet. */
+    public static function takeBackFromApi(): void
+    {
+        $ids = array_values(JobAssessment::where('status', AssessmentStatus::Queued)->oldest('id')
+            ->pluck('id')->map(intval(...))->all());
+        if ($ids !== []) {
+            JobAssessment::whereIn('id', $ids)
+                ->update(['status' => AssessmentStatus::Waiting, 'model' => self::CLAUDE_CODE]);
+            self::runInClaudeCode($ids);
+        }
     }
 
     /** After switching to the API: send the jobs still waiting for Claude Code to the worker. Returns how many. */

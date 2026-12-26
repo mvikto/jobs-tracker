@@ -74,6 +74,14 @@ class ClaudeModels
         ];
     }
 
+    /** A model's name as people say it: from the list when it is known here, else made from the id. Asks nobody. */
+    public static function nameOf(string $id): string
+    {
+        $known = [...array_values((array) Cache::get(self::CACHE_KEY)), ...self::BUILT_IN];
+
+        return array_column($known, 'name', 'id')[$id] ?? $id;
+    }
+
     /** Ask the API again on the next page load: after the key changed, or when the owner asks. */
     public static function forget(): void
     {
@@ -85,16 +93,17 @@ class ClaudeModels
     {
         $cached = Cache::get(self::CACHE_KEY);
         if (is_array($cached)) {
-            return array_values($cached);
+            return $cached === [] ? null : array_values($cached);
         }
         try {
             $models = $this->gateway->models($apiKey);
         } catch (AnthropicException $e) {
             Log::warning('Could not list Claude models: '.$e->getMessage());
-
-            return null; // not cached: the next page load tries again
+            $models = [];
         }
         if ($models === []) {
+            Cache::put(self::CACHE_KEY, [], now()->addMinute()); // the page would wait for the same error every time
+
             return null;
         }
         Cache::put(self::CACHE_KEY, $models, now()->addDay());

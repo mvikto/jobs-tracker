@@ -13,9 +13,9 @@ use App\Models\JobAssessment;
 use App\Models\JobBoard;
 use App\Models\JobPosting;
 use App\Models\MailMessage;
-use App\Models\Profile;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -26,21 +26,18 @@ use Illuminate\Support\Str;
  */
 final class BackgroundActivity
 {
-    /** A run that was asked for longer ago than this has ended or crashed (as JobAssessment::isRunning). */
-    private const RUN_MINUTES = 30;
-
-    /** Reading a CV and picking keywords from it take less than this; after that, the attempt has failed. */
-    private const CV_MINUTES = 5;
-
-    /** @return array{paused: bool, tasks: list<Task>, version: string} */
+    /** @return array{paused: bool, stalled: bool, tasks: list<Task>, version: string} */
     public static function current(): array
     {
         $paused = AiUse::paused();
+        $tasks = [...self::boards(), ...($paused ? [] : [...self::cv(), ...self::checks(), ...self::replies()])];
+        $stalled = $tasks !== [] && QueueWorker::missing();
 
         return [
             'paused' => $paused,
-            'tasks' => [...self::boards(), ...($paused ? [] : [...self::cv(), ...self::checks(), ...self::replies()])],
-            'version' => self::version(),
+            'stalled' => $stalled, // there is work, and no worker running to do it
+            'tasks' => $tasks,
+            'version' => self::version([$paused, $stalled, array_column($tasks, 'key')]),
         ];
     }
 
@@ -66,18 +63,20 @@ final class BackgroundActivity
     /** @return list<Task> */
     private static function cv(): array
     {
-        $cv = Profile::current()->activeCv;
-        if ($cv === null || ! SuggestKeywords::apiAvailable()
-            || $cv->updated_at?->lt(now()->subMinutes(self::CV_MINUTES))) {
+        if (! SuggestKeywords::apiAvailable()) {
             return [];
         }
+        $versions = CvVersion::whereNull('read_error')
+            ->where('updated_at', '>', now()->subMinutes(CvVersion::READ_MINUTES))
+            ->where(fn (Builder $q) => $q->whereNull('details')->orWhereNull('keyword_suggestions'))
+            ->get(['id', 'details']);
 
         return match (true) {
-            $cv->details === null => [['key' => 'cv', 'label' => 'Claude is reading your CV', 'percent' => null]],
-            $cv->keyword_suggestions === null => [
-                ['key' => 'keywords', 'label' => 'Claude is picking keywords from your CV', 'percent' => null],
+            $versions->isEmpty() => [],
+            $versions->contains(fn (CvVersion $v) => $v->details === null) => [
+                ['key' => 'cv', 'label' => 'Claude is reading your CV', 'percent' => null],
             ],
-            default => [],
+            default => [['key' => 'keywords', 'label' => 'Claude is picking keywords from your CV', 'percent' => null]],
         };
     }
 
@@ -88,15 +87,19 @@ final class BackgroundActivity
             // Held until tomorrow by the daily limit: nothing happens to those now.
             ->where(fn (Builder $q) => $q->where('status', AssessmentStatus::Queued)
                 ->where(fn (Builder $q) => $q->whereNull('error')
-                    ->orWhere('error', '!=', AssessJobPosting::DAILY_LIMIT)))
+                    ->orWhere('error', '!=', AssessJobPosting::DAILY_LIMIT)
+                    ->orWhere('updated_at', '<', today())))
             ->orWhere(fn (Builder $q) => $q->where('status', AssessmentStatus::Waiting)
-                ->where('run_requested_at', '>', now()->subMinutes(self::RUN_MINUTES))));
+                ->whereNotNull('run_requested_at')
+                ->where('updated_at', '>', now()->subMinutes(JobAssessment::RUN_MINUTES))));
         $count = $open->count();
         if ($count === 0) {
             return [];
         }
+        // Finished since the oldest of these was asked for: they belong to the same batch.
+        $asked = $open->min(DB::raw('coalesce(run_requested_at, created_at)'));
         $done = JobAssessment::whereIn('status', [AssessmentStatus::Done, AssessmentStatus::Failed])
-            ->where('updated_at', '>=', $open->min('created_at'))->count();
+            ->where('updated_at', '>=', $asked)->count();
 
         return [[
             'key' => 'checks',
@@ -110,7 +113,8 @@ final class BackgroundActivity
     {
         $count = MailMessage::where('status', MailStatus::Queued)
             ->orWhere(fn (Builder $q) => $q->where('status', MailStatus::Waiting)
-                ->where('run_requested_at', '>', now()->subMinutes(self::RUN_MINUTES)))->count();
+                ->whereNotNull('run_requested_at')
+                ->where('updated_at', '>', now()->subMinutes(JobAssessment::RUN_MINUTES)))->count();
 
         return $count === 0 ? [] : [[
             'key' => 'replies',
@@ -119,8 +123,12 @@ final class BackgroundActivity
         ]];
     }
 
-    /** Changes whenever a page could show something new: a verdict, a new job, a sorted reply, a finished fetch. */
-    private static function version(): string
+    /**
+     * Changes whenever a page could show something new: a verdict, a new job, a sorted reply, a finished fetch.
+     *
+     * @param  list<mixed>  $state  what changes by itself, with time: a run given up, a worker that is missing
+     */
+    private static function version(array $state): string
     {
         $last = fn (Model $model) => $model->newQuery()->toBase()
             ->selectRaw('count(*) as n, max(updated_at) as at')->first();
@@ -128,6 +136,7 @@ final class BackgroundActivity
             ->groupBy('status')->orderBy('status')->pluck('n', 'status');
 
         return md5((string) json_encode([
+            $state,
             $last(new JobAssessment), $statuses(new JobAssessment),
             $last(new JobPosting), $last(new MailMessage), $statuses(new MailMessage), $last(new CvVersion),
             JobBoard::orderBy('key')->toBase()->get(['key', 'status', 'last_run_at', 'enabled']),

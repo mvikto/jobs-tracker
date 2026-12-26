@@ -24,6 +24,7 @@ use App\Models\JobPosting;
 use App\Models\MailMessage;
 use App\Models\Profile;
 use App\Models\User;
+use Illuminate\Process\FakeInvokedProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
@@ -96,6 +97,7 @@ it('leaves a check queued when the pause comes just before the call', function (
 });
 
 it('refuses every call that spends tokens at the gateway itself', function () {
+    Process::fake();
     AiUse::pause();
 
     expect(fn () => (new ClaudeGateway)->structured('sk', 'claude-haiku-5-5', 'low', 's', 'u', []))
@@ -156,6 +158,41 @@ it('starts nothing the owner asks for while paused, and says why', function (str
     'keywords' => ['/job-profile/keyword-suggestions', []],
 ]);
 
+it('starts again what was held for a CV that is not the active one', function () {
+    Queue::fake();
+    $this->mock(ClaudeGateway::class)->shouldReceive('structured')->andThrow(new AiPaused);
+    CvVersion::create([
+        'number' => 1, 'label' => 'active', 'text' => 'PHP', 'details' => ['skills' => []], 'keyword_suggestions' => [],
+    ])->activate();
+    $other = CvVersion::create(['number' => 2, 'label' => 'saved before the pause', 'text' => 'PHP']);
+    $this->travel(1)->minutes();
+    AiUse::pause();
+    $this->travel(1)->minutes();
+
+    app()->call([new ExtractCv($other->id), 'handle']);
+    AiUse::resume();
+
+    Queue::assertPushed(ExtractCv::class, fn ($job) => $job->cvVersionId === $other->id);
+});
+
+it('picks keywords once for a CV that is on the queue twice', function () {
+    $this->mock(ClaudeGateway::class)->shouldReceive('structured')->never();
+    $cv = CvVersion::create(['number' => 1, 'label' => 'EN', 'text' => 'PHP', 'details' => ['skills' => []],
+        'keyword_suggestions' => ['must_have' => []]]);
+
+    app()->call([new SuggestKeywords($cv->id, true), 'handle']);
+});
+
+it('counts only what really starts when it resumes', function () {
+    Queue::fake();
+    Assessments::queue(JobPosting::create(['description' => 'over the limit']))
+        ->update(['error' => AssessJobPosting::DAILY_LIMIT]);
+    Assessments::queue(JobPosting::create(['description' => 'held']));
+    AiUse::pause();
+
+    expect(AiUse::resume())->toBe(1);
+});
+
 describe('in Claude Code mode', function () {
     beforeEach(function () {
         AppSetting::current()->update([
@@ -185,7 +222,11 @@ describe('in Claude Code mode', function () {
 
     it('stops a run that is under way, and keeps its jobs for the resume', function () {
         Sleep::fake();
-        Process::fake(['*' => Process::describe()->output('{"result":"ok"}')->iterations(50)]);
+        $run = Mockery::mock(FakeInvokedProcess::class)->makePartial();
+        $run->shouldReceive('running')->andReturn(true);
+        $run->shouldReceive('ensureNotTimedOut');
+        $run->shouldReceive('stop')->once(); // the program itself, not only our waiting for it
+        Process::shouldReceive('path->timeout->input->start')->once()->andReturn($run);
         Sleep::whenFakingSleep(fn () => AiUse::pause()); // the owner presses pause during the run
         $a = Assessments::queue(JobPosting::create(['description' => 'Laravel role']));
         $a->update(['run_requested_at' => now()]);

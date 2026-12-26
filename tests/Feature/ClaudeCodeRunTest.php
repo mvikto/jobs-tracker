@@ -1,9 +1,11 @@
 <?php
 
+use App\Assessment\AiUse;
 use App\Assessment\Assessments;
 use App\Assessment\ClaudeCodeCli;
 use App\Enums\AssessmentMode;
 use App\Enums\AssessmentStatus;
+use App\Jobs\AssessJobPosting;
 use App\Jobs\RunClaudeCodeCheck;
 use App\Mcp\Servers\JobsTrackerServer;
 use App\Mcp\Tools\ListWaitingJobs;
@@ -13,18 +15,17 @@ use App\Models\JobPosting;
 use App\Models\Profile;
 use App\Models\User;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 
-/** A stand-in for the claude program, so the runner has a path to run (the process itself is faked). */
+/** A program that is there on every system, so the runner has a path to run (the process itself is faked). */
 function fakeClaudeBinary(): string
 {
-    $path = tempnam(sys_get_temp_dir(), 'claude');
-    chmod($path, 0755);
-    AppSetting::current()->update(['claude_cli_path' => $path]);
+    AppSetting::current()->update(['claude_cli_path' => PHP_BINARY]);
 
-    return $path;
+    return PHP_BINARY;
 }
 
 beforeEach(function () {
@@ -87,6 +88,7 @@ it('runs Claude Code headless with only the jobs-tracker tools, for only the ask
     $bin = fakeClaudeBinary();
     Process::fake(['*' => Process::result(json_encode(['is_error' => false, 'result' => 'done']))]);
     $a = Assessments::queue(JobPosting::create(['description' => 'Laravel role']));
+    $a->update(['run_requested_at' => now()]);
 
     (new RunClaudeCodeCheck([$a->id], 'claude-opus-5-5'))->handle(app(ClaudeCodeCli::class));
 
@@ -94,7 +96,7 @@ it('runs Claude Code headless with only the jobs-tracker tools, for only the ask
         $c = $p->command;
 
         return $c[0] === $bin
-            && str_contains($c[2], "assessment_ids [{$a->id}]")
+            && str_contains($p->input, "assessment_ids [{$a->id}]")
             && in_array('--strict-mcp-config', $c, true)
             && $c[array_search('--tools', $c) + 1] === ''
             && $c[array_search('--allowedTools', $c) + 1] === 'mcp__jobs-tracker'
@@ -118,8 +120,10 @@ it('says on the job why a run left it unchecked', function () {
 });
 
 it('reports a missing program instead of running anything', function () {
+    Process::fake();
     AppSetting::current()->update(['claude_cli_path' => '/nonexistent/claude']);
     $a = Assessments::queue(JobPosting::create(['description' => 'Laravel role']));
+    $a->update(['run_requested_at' => now()]);
 
     (new RunClaudeCodeCheck([$a->id]))->handle(app(ClaudeCodeCli::class));
 
@@ -127,10 +131,21 @@ it('reports a missing program instead of running anything', function () {
     Process::assertNothingRan();
 });
 
+it('runs the claude.cmd that npm installs on Windows', function () {
+    $path = storage_path('framework/testing/claude.cmd');
+    File::ensureDirectoryExists(dirname($path));
+    File::put($path, '@echo off');
+    AppSetting::current()->update(['claude_cli_path' => $path]);
+
+    expect(app(ClaudeCodeCli::class)->binary())->toBe($path);
+    File::delete($path);
+})->skip(! windows_os(), 'only Windows runs files by their name');
+
 it('skips a run whose jobs an earlier run already checked', function () {
     fakeClaudeBinary();
+    Process::fake();
     $a = Assessments::queue(JobPosting::create(['description' => 'Laravel role']));
-    $a->update(['status' => AssessmentStatus::Done]);
+    $a->update(['status' => AssessmentStatus::Done, 'run_requested_at' => now()]);
 
     (new RunClaudeCodeCheck([$a->id]))->handle(app(ClaudeCodeCli::class));
 
@@ -154,6 +169,66 @@ it('checks every waiting job from the settings page', function () {
 
     expect(JobAssessment::whereNotNull('run_requested_at')->count())->toBe(2);
     Queue::assertPushed(RunClaudeCodeCheck::class, fn ($j) => $j->assessmentIds === []);
+});
+
+it('splits a long list into runs that can finish in time', function () {
+    Queue::fake();
+    foreach (range(1, 60) as $i) {
+        Assessments::queue(JobPosting::create(['description' => "job {$i}"]));
+    }
+
+    expect(Assessments::runInClaudeCode())->toBe(60);
+
+    Queue::assertPushed(RunClaudeCodeCheck::class, 3);
+    $ids = Queue::pushed(RunClaudeCodeCheck::class)->flatMap(fn ($j) => $j->assessmentIds);
+    expect($ids->unique()->count())->toBe(60);
+});
+
+it('does not give up on jobs that wait in line behind a long run', function () {
+    fakeClaudeBinary();
+    Process::fake(['*' => Process::result(json_encode(['is_error' => false, 'result' => 'done']))]);
+    [$first, $second] = array_map(fn (string $text) => Assessments::queue(JobPosting::create(['description' => $text])),
+        ['first', 'second']);
+    Queue::fake();
+    Assessments::runInClaudeCode();
+
+    $this->travel(20)->minutes();
+    (new RunClaudeCodeCheck([$first->id]))->handle(app(ClaudeCodeCli::class));
+    $this->travel(20)->minutes();
+    expect($second->fresh()->isRunning())->toBeTrue();
+
+    $this->travel(11)->minutes(); // no sign of life for more than half an hour
+    expect($second->fresh()->isRunning())->toBeFalse();
+});
+
+it('does not try again on its own what a run could not check', function () {
+    fakeClaudeBinary();
+    Process::fake();
+    $a = Assessments::queue(JobPosting::create(['description' => 'Laravel role']));
+    $a->update(['error' => 'Claude Code stopped: Not logged in']);
+
+    (new RunClaudeCodeCheck([$a->id]))->handle(app(ClaudeCodeCli::class));
+
+    Process::assertNothingRan();
+});
+
+it('takes over the checks the API still had to do', function () {
+    AppSetting::current()->update(['assessment_mode' => AssessmentMode::Api, 'claude_api_key' => 'sk-ant-x']);
+    Queue::fake();
+    $a = Assessments::queue(JobPosting::create(['description' => 'Laravel role']));
+    AiUse::pause();
+
+    $this->put('/settings/claude', [
+        'default_model' => 'claude-haiku-5-5', 'recheck_model' => 'claude-opus-5-5', 'max_assessments_per_day' => 150,
+        'assessment_mode' => 'claude_code',
+    ])->assertSessionHasNoErrors();
+    expect($a->fresh()->status)->toBe(AssessmentStatus::Waiting);
+    Queue::assertNotPushed(RunClaudeCodeCheck::class);
+
+    Queue::fake();
+    AiUse::resume();
+    Queue::assertPushed(RunClaudeCodeCheck::class, fn ($j) => $j->assessmentIds === [$a->id]);
+    Queue::assertNotPushed(AssessJobPosting::class);
 });
 
 it('saves the Claude Code path and the auto-check choice', function () {

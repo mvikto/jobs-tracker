@@ -33,7 +33,17 @@ class ClippyMessage extends Model
 
     public function isOpen(): bool
     {
-        return in_array($this->status, [self::PENDING, self::ANSWERING], true)
-            && (bool) $this->created_at?->gt(now()->subMinutes(self::STALE_MINUTES));
+        return $this->isUnfinished() && (bool) $this->created_at?->gt(now()->subMinutes(self::STALE_MINUTES));
+    }
+
+    /** Never finished, and nobody is working on it any more. */
+    public function isLost(): bool
+    {
+        return $this->isUnfinished() && ! $this->isOpen();
+    }
+
+    private function isUnfinished(): bool
+    {
+        return in_array($this->status, [self::PENDING, self::ANSWERING], true);
     }
 }

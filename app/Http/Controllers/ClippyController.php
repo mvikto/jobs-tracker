@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Activity\QueueWorker;
 use App\Assessment\AiUse;
 use App\Clippy\Clippy;
 use App\Clippy\PageCoder;
@@ -88,6 +89,8 @@ class ClippyController extends Controller
         return response()->json([
             'messages' => Clippy::messages($request->user()),
             'unavailable' => Clippy::unavailable(),
+            // An answer is waited for, and the worker that would write it is not running.
+            'stalled' => $this->answerIsOpen($request->user()) && QueueWorker::missing(AnswerClippy::QUEUE),
         ]);
     }
 }

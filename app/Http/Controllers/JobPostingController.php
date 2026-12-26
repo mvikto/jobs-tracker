@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Assessment\AiUse;
 use App\Assessment\Assessments;
+use App\Assessment\ClaudeModels;
 use App\Discovery\Boards;
 use App\Enums\AssessmentStatus;
 use App\Enums\ClosedReason;
@@ -63,6 +64,8 @@ class JobPostingController extends Controller
         $jobPosting->load('company');
         $country = Profile::current()->residence_country;
         $boards = Boards::all();
+        $paused = AiUse::paused();
+        $account = MailAccount::current();
         $sourceName = fn (string $key) => isset($boards[$key]) ? $boards[$key]->name() : 'added by hand';
 
         return Inertia::render('Jobs/Show', [
@@ -82,8 +85,12 @@ class JobPostingController extends Controller
                 'posting_closed' => $jobPosting->posting_closed_at !== null,
             ],
             'assessment' => $jobPosting->assessments()->where('status', 'done')->latest('id')->first()?->only(['model', 'eligibility', 'fit_score', 'data', 'created_at']),
-            'assessments' => $jobPosting->assessments()->latest('id')->get(['id', 'model', 'status', 'error', 'created_at', 'run_requested_at'])
-                ->map(fn (JobAssessment $a) => [...$a->only(['id', 'model', 'status', 'error', 'created_at']), 'running' => $a->isRunning()]),
+            'assessments' => $jobPosting->assessments()->latest('id')
+                ->get(['id', 'model', 'status', 'error', 'created_at', 'updated_at', 'run_requested_at'])
+                ->map(fn (JobAssessment $a) => [
+                    ...$a->only(['id', 'model', 'status', 'error', 'created_at']),
+                    'running' => $a->isRunning($paused),
+                ]),
             'events' => $jobPosting->events()->with('cvVersion:id,number,label')->latest('occurred_at')->latest('id')
                 ->get(['id', 'type', 'body', 'file_path', 'cv_version_id', 'occurred_at'])
                 ->map(fn ($e) => [
@@ -95,11 +102,13 @@ class JobPostingController extends Controller
             'cvVersions' => CvVersion::orderByDesc('number')->get(['id', 'number', 'label']),
             'activeCvId' => Profile::current()->active_cv_version_id,
             'assessmentMode' => AppSetting::current()->assessment_mode->value,
+            'recheckModel' => ClaudeModels::nameOf(AppSetting::current()->recheck_model),
             'pendingReplies' => $jobPosting->mailMessages()->whereNotNull('suggested_stage')->whereNull('suggestion_handled_at')
                 ->with('jobPosting.company')->latest('received_at')->get()
-                ->map(fn (MailMessage $m) => $m->toRow(MailAccount::current())),
+                ->map(fn (MailMessage $m) => $m->toRow($account, $paused)),
             'waitingReplies' => $jobPosting->mailMessages()->whereIn('status', [MailStatus::Waiting, MailStatus::Queued])
-                ->latest('received_at')->get()->map(fn (MailMessage $m) => $m->toRow(MailAccount::current())),
+                ->with('jobPosting.company')->latest('received_at')->get()
+                ->map(fn (MailMessage $m) => $m->toRow($account, $paused)),
             'facts' => $jobPosting->company?->hiringFacts()->when($country, fn ($q) => $q->where('country', $country))
                 ->latest('learned_at')->get(['id', 'country', 'can_hire', 'evidence', 'source', 'learned_at']) ?? [],
         ]);

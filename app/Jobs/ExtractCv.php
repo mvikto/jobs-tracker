@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Assessment\AiPaused;
+use App\Assessment\ClaudeError;
 use App\Assessment\ClaudeGateway;
 use App\Cv\CvExtraction;
 use App\Enums\AssessmentMode;
@@ -10,6 +11,7 @@ use App\Models\AppSetting;
 use App\Models\CvVersion;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 /** API mode: asks Claude to read one CV version. In Claude Code mode the MCP tools do this instead. */
 class ExtractCv implements ShouldQueue
@@ -28,6 +30,7 @@ class ExtractCv implements ShouldQueue
     {
         $settings = AppSetting::current();
         if ($settings->assessment_mode === AssessmentMode::Api && filled($settings->claude_api_key)) {
+            $version->startReading();
             self::dispatch($version->id);
         }
     }
@@ -44,12 +47,21 @@ class ExtractCv implements ShouldQueue
             $result = $gateway->structured($settings->claude_api_key, $settings->default_model, 'low',
                 CvExtraction::INSTRUCTIONS, $version->text, CvExtraction::schema());
         } catch (AiPaused) {
-            return; // still unread; AiUse::resume() sends it again
+            $version->touch();
+
+            return; // still unread; AiUse::resume() sends again what was held since the pause
         }
 
         if (is_array($result['data'] ?? null)) {
             CvExtraction::save($version, $result['data']);
             SuggestKeywords::dispatch($version->id);
+        } else {
+            $version->update(['read_error' => __('Claude gave no usable answer. Try again.')]);
         }
+    }
+
+    public function failed(?Throwable $e): void
+    {
+        CvVersion::find($this->cvVersionId)?->update(['read_error' => ClaudeError::explain($e)]);
     }
 }

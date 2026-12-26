@@ -1,11 +1,13 @@
 <?php
 
+use App\Enums\AssessmentStatus;
 use App\Enums\ClosedReason;
 use App\Enums\EventType;
 use App\Enums\SkipReason;
 use App\Enums\Stage;
 use App\Models\Company;
 use App\Models\CompanyHiringFact;
+use App\Models\JobAssessment;
 use App\Models\JobPosting;
 use App\Models\Profile;
 use App\Models\User;
@@ -137,4 +139,15 @@ it('overrides without recording a fact', function () {
     $this->post("/jobs/{$job->id}/override", ['record_company_fact' => false]);
 
     expect($job->fresh()->skip_reason)->toBeNull()->and(CompanyHiringFact::count())->toBe(0);
+});
+
+it('says on the card that Claude Code is at work on it', function () {
+    $job = jobWith('eligible', 70);
+    JobAssessment::create(['job_posting_id' => $job->id, 'model' => 'claude-code',
+        'status' => AssessmentStatus::Waiting, 'run_requested_at' => now()]);
+
+    $this->get('/board')->assertInertia(fn (Assert $page) => $page
+        ->where('lanes.inbox.0.running', true)->where('lanes.inbox.0.eligibility', 'eligible'));
+    $this->travel(JobAssessment::RUN_MINUTES + 1)->minutes();
+    $this->get('/board')->assertInertia(fn (Assert $page) => $page->where('lanes.inbox.0.running', false));
 });

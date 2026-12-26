@@ -64,9 +64,10 @@ class MailMessage extends Model
     /**
      * What the Replies page and the job page show of a reply.
      *
+     * @param  bool|null  $paused  whether AI use is paused, for a caller that shows many replies
      * @return array<string, mixed>
      */
-    public function toRow(?MailAccount $account): array
+    public function toRow(?MailAccount $account, ?bool $paused = null): array
     {
         $job = $this->jobPosting;
         $board = $job === null ? null : (Boards::all()[$job->source] ?? null);
@@ -95,8 +96,10 @@ class MailMessage extends Model
             'provider_label' => $account?->provider()->label(),
             'error' => $this->error,
             'waiting' => in_array($this->status, [MailStatus::Waiting, MailStatus::Queued], true),
-            'running' => ($this->status === MailStatus::Queued || $this->run_requested_at !== null)
-                && ! AiUse::paused(),
+            'running' => ($this->status === MailStatus::Queued || ($this->status === MailStatus::Waiting
+                && $this->run_requested_at !== null
+                && $this->updated_at?->gt(now()->subMinutes(JobAssessment::RUN_MINUTES))))
+                && ! ($paused ?? AiUse::paused()),
         ];
     }
 }

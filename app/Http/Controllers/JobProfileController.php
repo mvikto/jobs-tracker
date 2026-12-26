@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Assessment\AiUse;
+use App\Assessment\ClaudeError;
 use App\Discovery\LocationRule;
 use App\Enums\AssessmentMode;
 use App\Enums\HiringRoute;
@@ -24,7 +25,10 @@ class JobProfileController extends Controller
         return Inertia::render('JobProfile/Edit', [
             'profile' => [
                 ...$profile->makeHidden('cv_text')->toArray(),
-                'active_cv' => $profile->activeCv?->only(['id', 'number', 'label', 'skills', 'details', 'keyword_suggestions']),
+                'active_cv' => $profile->activeCv ? [
+                    ...$profile->activeCv->only(['id', 'number', 'label', 'skills', 'details', 'keyword_suggestions']),
+                    'unread' => $profile->activeCv->unread(),
+                ] : null,
             ],
             'assessmentMode' => AppSetting::current()->assessment_mode->value,
             'routes' => array_map(fn (HiringRoute $r) => $r->value, HiringRoute::cases()),
@@ -37,7 +41,10 @@ class JobProfileController extends Controller
         $moved = $locationRule->apply();
         $message = __('Job profile saved.');
         if ($moved['skipped'] || $moved['restored']) {
-            $message .= ' '.__(':s job(s) auto-skipped and :r brought back by their location requirements.', ['s' => $moved['skipped'], 'r' => $moved['restored']]);
+            $message .= ' '.__('By their location requirements, :s :jobs skipped and :r brought back.', [
+                's' => $moved['skipped'], 'jobs' => $moved['skipped'] === 1 ? 'job was' : 'jobs were',
+                'r' => $moved['restored'],
+            ]);
         }
         Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
 
@@ -69,7 +76,8 @@ class JobProfileController extends Controller
                 Inertia::flash('toast', ['type' => 'success', 'message' => __('New keyword suggestions from Claude.')]);
             } catch (Throwable $e) {
                 report($e);
-                Inertia::flash('toast', ['type' => 'error', 'message' => __('Claude could not suggest keywords: :error', ['error' => $e->getMessage()])]);
+                $message = __('Claude could not suggest keywords: :error', ['error' => ClaudeError::explain($e)]);
+                Inertia::flash('toast', ['type' => 'error', 'message' => $message]);
             }
         } elseif (AppSetting::current()->assessment_mode === AssessmentMode::Api) {
             Inertia::flash('toast', ['type' => 'error', 'message' => __('Add a Claude API key in Settings first.')]);

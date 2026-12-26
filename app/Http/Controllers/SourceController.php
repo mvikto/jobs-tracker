@@ -105,6 +105,19 @@ class SourceController extends Controller
         return back();
     }
 
+    /** Fetches from every board that is on and not at work already. */
+    public function runAll(): RedirectResponse
+    {
+        foreach (array_keys(Boards::all()) as $key) {
+            $state = JobBoard::for($key);
+            if ($state->enabled && ! $state->isActive()) {
+                $state->queueFetch();
+            }
+        }
+
+        return back();
+    }
+
     public function run(string $board): RedirectResponse
     {
         Boards::get($board);

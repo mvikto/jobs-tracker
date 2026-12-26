@@ -129,7 +129,7 @@ it('records an API failure without throwing', function () {
     $a = Assessments::queue($this->job)->fresh();
 
     expect($a->status)->toBe(AssessmentStatus::Failed)
-        ->and($a->error)->toContain('Connection failed: timeout')
+        ->and($a->error)->toContain('could not be reached')
         ->and($this->job->fresh()->skip_reason)->toBeNull();
 });
 

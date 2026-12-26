@@ -7,6 +7,7 @@ use App\Assessment\AiPaused;
 use App\Assessment\AiUse;
 use App\Assessment\AssessmentRecorder;
 use App\Assessment\AssessmentSchema;
+use App\Assessment\ClaudeError;
 use App\Assessment\ClaudeGateway;
 use App\Assessment\PromptBuilder;
 use App\Enums\AssessmentStatus;
@@ -59,7 +60,8 @@ class AssessJobPosting implements ShouldQueue
         }
         if (JobAssessment::whereDate('called_at', today())->count() >= $settings->max_assessments_per_day) {
             $assessment->update(['error' => self::DAILY_LIMIT]);
-            $this->release((int) now()->diffInSeconds(today()->addDay()->addMinutes(5)));
+            // SQLite may refuse it for a moment while the app writes something else.
+            retry(5, fn () => $this->release((int) now()->diffInSeconds(today()->addDay()->addMinutes(5))), 100);
 
             return;
         }
@@ -80,7 +82,7 @@ class AssessJobPosting implements ShouldQueue
 
             return;
         } catch (AnthropicException $e) {
-            $this->markFailed($assessment, $e->getMessage());
+            $this->markFailed($assessment, ClaudeError::explain($e));
 
             return;
         }
@@ -99,7 +101,7 @@ class AssessJobPosting implements ShouldQueue
     {
         $assessment = JobAssessment::find($this->assessmentId);
         if ($assessment && $assessment->status === AssessmentStatus::Queued) {
-            $this->markFailed($assessment, 'The check stopped unexpectedly: '.($e?->getMessage() ?: 'unknown error'));
+            $this->markFailed($assessment, 'The check stopped unexpectedly: '.ClaudeError::explain($e));
         }
     }
 

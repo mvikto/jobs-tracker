@@ -475,3 +475,16 @@ it('does not save a Himalayas key it could not check', function () {
     $this->put('/sources/himalayas/api-key', ['api_key' => 'some-key'])->assertSessionHasErrors('api_key');
     expect(AppSetting::current()->himalayas_api_key)->toBeNull();
 });
+
+it('fetches from all boards that are on and idle with one press', function () {
+    Queue::fake();
+    JobBoard::for('remotive')->update(['enabled' => true]);
+    JobBoard::for('arbeitnow')->update(['enabled' => false]);
+    JobBoard::for('remoteok')->update(['enabled' => true]);
+    JobBoard::for('remoteok')->setStatus(JobBoard::RUNNING, 'Downloading', 10);
+
+    $this->actingAs(User::factory()->create())->post('/sources/run')->assertRedirect();
+
+    $fetched = Queue::pushed(DiscoverJobs::class)->pluck('board');
+    expect($fetched)->toContain('remotive')->not->toContain('arbeitnow')->not->toContain('remoteok');
+});

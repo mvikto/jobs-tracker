@@ -5,8 +5,10 @@ namespace App\Jobs;
 use App\Assessment\AiPaused;
 use App\Assessment\ClaudeCodeCli;
 use App\Enums\AssessmentStatus;
+use App\Enums\MailStatus;
 use App\Mcp\Prompts\CheckJobs;
 use App\Models\JobAssessment;
+use App\Models\MailMessage;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -24,12 +26,13 @@ class RunClaudeCodeCheck implements ShouldQueue
 
     public function handle(ClaudeCodeCli $cli): void
     {
-        $pending = fn () => JobAssessment::where('status', AssessmentStatus::Waiting)
-            ->when($this->assessmentIds, fn ($q, array $ids) => $q->whereIn('id', $ids));
-        $ids = array_values($pending()->pluck('id')->map(intval(...))->all());
+        $ids = array_values(JobAssessment::where('status', AssessmentStatus::Waiting)->whereNotNull('run_requested_at')
+            ->when($this->assessmentIds, fn ($q, array $ids) => $q->whereIn('id', $ids))
+            ->pluck('id')->map(intval(...))->all());
         if ($ids === []) {
-            return; // an earlier run already checked them
+            return; // an earlier run already checked them, or tried and said why it could not
         }
+        self::keepWaiting();
 
         try {
             $error = $cli->run(CheckJobs::text($this->assessmentIds ? $ids : null), $this->model);
@@ -42,6 +45,13 @@ class RunClaudeCodeCheck implements ShouldQueue
             'run_requested_at' => null,
             'error' => $error ?? 'Claude Code finished without saving a verdict for this job.',
         ]);
+    }
+
+    /** One run at a time, 20 minutes each: what stands in line behind this one must not look given up meanwhile. */
+    public static function keepWaiting(): void
+    {
+        JobAssessment::where('status', AssessmentStatus::Waiting)->whereNotNull('run_requested_at')->touch();
+        MailMessage::where('status', MailStatus::Waiting)->whereNotNull('run_requested_at')->touch();
     }
 
     public function failed(): void

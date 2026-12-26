@@ -56,7 +56,10 @@ How the parts fit together, with diagrams of each flow: [docs/ARCHITECTURE.md](d
 - **Has an assistant with a temper.** Clippy, a paperclip in the corner, answers questions about your board and
   changes the app's pages for you: "make the job cards more compact", "highlight jobs above 80". Every change is
   saved, shows its code and has an Undo. He can be dragged, thrown and switched off (Settings → Appearance).
-- **Themes:** light, dark, system, and Windows 95 with movable windows, a Start menu and a desktop.
+- **Themes:** light, dark, system, and Windows 95 with movable windows, a Start menu and a desktop. The arrow keys on
+  a window's buttons move it, with Shift they resize it.
+- **Says what is going on.** The header shows what Claude is working on and how far it is, and tells you when the
+  background worker is not running. A CV that could not be read says why, with a button to try again.
 
 If a change of Clippy's ever makes a page unusable, open `/settings/appearance`: no change applies there, and each one
 can be switched off or deleted.

@@ -2,6 +2,7 @@
 
 use App\Assessment\AiUse;
 use App\Assessment\ClaudeGateway;
+use App\Clippy\ChatCleared;
 use App\Clippy\Clippy;
 use App\Enums\AssessmentMode;
 use App\Jobs\AnswerClippy;
@@ -9,7 +10,9 @@ use App\Models\AppSetting;
 use App\Models\ClippyMessage;
 use App\Models\Company;
 use App\Models\JobPosting;
+use App\Models\PageChange;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -37,7 +40,8 @@ it('asks Claude nothing until the owner writes', function () {
     $this->mock(ClaudeGateway::class)->shouldReceive('chat')->never();
 
     $this->get('/cv')->assertInertia(fn (Assert $page) => $page->where('clippy', true));
-    $this->getJson('/clippy')->assertOk()->assertExactJson(['messages' => [], 'unavailable' => null]);
+    $this->getJson('/clippy')->assertOk()
+        ->assertExactJson(['messages' => [], 'unavailable' => null, 'stalled' => false]);
 
     Queue::assertNothingPushed();
 });
@@ -81,8 +85,42 @@ it('says so when Claude declines or sends nothing', function (string $stop, ?str
     expect(Clippy::conversation($this->user, PHP_INT_MAX))->toBe([['role' => 'user', 'content' => 'Hi']]);
 })->with([
     ['refusal', null, 'Claude declined to answer that.'],
-    ['max_tokens', null, 'Claude sent an empty answer.'],
+    ['end_turn', null, 'Claude sent an empty answer.'],
+    ['max_tokens', 'The first half of',
+        'I stopped half-way through that answer. Ask me again, maybe for less at once.'],
 ]);
+
+it('stops working on an answer when the chat is cleared', function () {
+    $this->mock(ClaudeGateway::class)->shouldReceive('chat')->once()->andReturnUsing(function () {
+        $this->deleteJson('/clippy')->assertOk(); // while Claude is answering
+
+        return ['stop_reason' => 'end_turn', 'text' => '{"say":"On it!","wants_change":true}'];
+    })->shouldReceive('structured')->never();
+    $this->postJson('/clippy', ['text' => 'Make it blue', 'page' => 'Board']);
+
+    ($this->answer)();
+
+    expect(ClippyMessage::count())->toBe(0)->and(PageChange::count())->toBe(0);
+});
+
+it('drops a change that is finished after the chat was cleared', function () {
+    $gateway = $this->mock(ClaudeGateway::class);
+    $gateway->shouldReceive('chat')
+        ->andReturn(['stop_reason' => 'end_turn', 'text' => '{"say":"On it!","wants_change":true}']);
+    $gateway->shouldReceive('structured')->once()->andReturnUsing(function (...$with) {
+        $this->deleteJson('/clippy')->assertOk();
+        expect(fn () => $with[7]())->toThrow(ChatCleared::class); // what ends the stream of a long answer
+
+        return ['stop_reason' => 'end_turn', 'data' => ['say' => 'Done', 'change' => [
+            'title' => 'Blue', 'css' => 'body{}', 'js' => '', 'everywhere' => true, 'overlay' => false, 'once' => false,
+        ], 'replaces' => null, 'undo' => []]];
+    });
+    $this->postJson('/clippy', ['text' => 'Make it blue', 'page' => 'Board']);
+
+    ($this->answer)();
+
+    expect(PageChange::count())->toBe(0);
+});
 
 it('stays quiet while AI use is paused', function () {
     AiUse::pause();
@@ -105,7 +143,9 @@ it('answers one message at a time', function () {
     $this->postJson('/clippy', ['text' => 'Hello?'])->assertJsonValidationErrors('text');
 
     $this->travel(16)->minutes(); // its worker is gone: the owner may ask again
-    $this->getJson('/clippy')->assertJsonPath('messages.1.status', 'failed');
+    ClippyMessage::latest('id')->first()->update(['text' => 'On it!']); // what he had said before
+    $this->getJson('/clippy')->assertJsonPath('messages.1.status', 'failed')
+        ->assertJsonPath('messages.1.text', 'I never got to finish this one. Ask me again.');
     $this->postJson('/clippy', ['text' => 'Hello?'])->assertOk();
 });
 
@@ -117,7 +157,9 @@ it('uses Claude Code without any tools in Claude Code mode', function () {
     ($this->answer)();
 
     expect(ClippyMessage::latest('id')->first()->text)->toBe('Hello from Claude Code');
-    Process::assertRan(fn ($p) => in_array('--system-prompt', $p->command, true)
+    // Neither the question nor the rules on the command line: Windows cuts that off after 8,000 characters.
+    Process::assertRan(fn ($p) => in_array('--system-prompt-file', $p->command, true)
+        && str_contains($p->input, 'Hi') && strlen(implode(' ', $p->command)) < 2000
         && ! in_array('--allowedTools', $p->command, true)
         && in_array('{"mcpServers":{}}', $p->command, true));
 });
@@ -139,4 +181,16 @@ it('can be hidden and shown', function () {
 
     $this->patch('/clippy', ['enabled' => true]);
     expect(AppSetting::current()->clippy_enabled)->toBeTrue();
+});
+
+it('knows when nobody is there to work on the answer', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user)->postJson('/clippy', ['text' => 'Hi', 'page' => 'Board', 'path' => '/board'])->assertOk();
+    config(['queue.default' => 'database']);
+    $row = ['payload' => '{}', 'attempts' => 0, 'reserved_at' => null,
+        'available_at' => now()->subMinute()->timestamp, 'created_at' => now()->subMinute()->timestamp];
+    DB::table('jobs')->insert([...$row, 'queue' => 'default']);
+    $this->actingAs($user)->getJson('/clippy')->assertJson(['stalled' => false]);
+    DB::table('jobs')->insert([...$row, 'queue' => AnswerClippy::QUEUE]);
+    $this->actingAs($user)->getJson('/clippy')->assertJson(['stalled' => true]);
 });

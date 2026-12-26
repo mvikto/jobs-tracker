@@ -207,6 +207,10 @@ tools, because posting text is untrusted.
 - Pausing: [`AiUse`](../app/Assessment/AiUse.php). The gateway and the Claude Code runner refuse every call while AI
   use is paused, so nothing can slip through; resuming queues what waited.
 - Checking the board again after a new CV or profile: [`Rechecks`](../app/Assessment/Rechecks.php).
+- What the header says about work under way: [`BackgroundActivity`](../app/Activity/BackgroundActivity.php). Pages ask
+  for it only while something runs, and load their data again when its `version` changes. Work that waits with no
+  worker running ([`QueueWorker`](../app/Activity/QueueWorker.php)) is reported as stalled instead of as progress.
+- A CV that Claude could not read keeps the reason in `cv_versions.read_error` and can be read again from its page.
 
 ### Clippy, and what he may change
 
@@ -220,7 +224,8 @@ Changes are rows in `page_changes`, laid over the page by
 [`usePageChanges`](../resources/js/composables/usePageChanges.ts); the app's files stay as they are. An answer that is
 cut off saves nothing. In the Windows 95 theme each window is a page of its own; a change marked `overlay`, such as a
 floating button, runs only on the desktop around them. No change applies on Settings → Appearance, where they are
-listed, and a script that freezes a page is switched off on the next load. Of a very long change, such as a big
+listed, and a script that freezes a page is switched off on the next load, in whichever tab that is
+([`scriptGuard`](../resources/js/lib/scriptGuard.ts)). Of a very long change, such as a big
 imported effect, the call sees only the title and the event that starts it, as its code would be paid for each time.
 
 A change can be exported there to a file and imported by someone else

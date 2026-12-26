@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\AiUse;
 use App\Assessment\Rechecks;
 use App\Cv\CvExtraction;
 use App\Cv\CvExtractionFailed;
@@ -92,6 +93,7 @@ class CvVersionController extends Controller
                 'is_active' => $cvVersion->isActive(),
                 'has_file' => $cvVersion->file_path !== null,
                 'preview' => $cvVersion->previewKind(),
+                'unread' => $cvVersion->unread(),
             ],
             'versions' => CvVersion::orderByDesc('number')->get(['id', 'number', 'label']),
             'recheck' => $cvVersion->isActive() ? Rechecks::summary() : null,
@@ -122,13 +124,28 @@ class CvVersionController extends Controller
             ? CvExtraction::clean(explode(',', $data['skills']))
             : null;
         $data['details'] = $data['skills'] === null ? null : CvExtraction::withSkills($cvVersion->details, $data['skills']);
+        $corrected = $data['skills'] !== null && $data['skills'] !== $cvVersion->skills;
         $cvVersion->update($data);
         if ($data['skills'] === null) {
             ExtractCv::queueIfApi($cvVersion);
+        } elseif ($corrected && $cvVersion->isActive()) {
+            Rechecks::forgetCurrent();
         }
         Inertia::flash('toast', ['type' => 'success', 'message' => __('CV v:n updated.', ['n' => $cvVersion->number])]);
 
         return to_route('cv.show', $cvVersion);
+    }
+
+    /** Asks Claude to read this CV (again): after an error, or when a key came later. */
+    public function read(CvVersion $cvVersion): RedirectResponse
+    {
+        if (AiUse::paused()) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(AiUse::PAUSED_MESSAGE)]);
+        } else {
+            ExtractCv::queueIfApi($cvVersion);
+        }
+
+        return back();
     }
 
     public function activate(CvVersion $cvVersion): RedirectResponse

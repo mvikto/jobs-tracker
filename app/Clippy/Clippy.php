@@ -164,12 +164,16 @@ final class Clippy
         $messages = ClippyMessage::where('user_id', $user->id)->latest('id')->limit(50)->get()->reverse()->values();
         $changes = PageCoder::forMessages($messages->pluck('id'));
 
-        return $messages->map(fn (ClippyMessage $m) => [
-            'id' => $m->id,
-            'role' => $m->role,
-            'status' => $m->status !== ClippyMessage::DONE && ! $m->isOpen() ? ClippyMessage::FAILED : $m->status,
-            'text' => $m->text,
-            'change' => $changes[$m->id] ?? null,
-        ]);
+        return $messages->map(function (ClippyMessage $m) use ($changes) {
+            $lost = $m->isLost();
+
+            return [
+                'id' => $m->id,
+                'role' => $m->role,
+                'status' => $lost ? ClippyMessage::FAILED : $m->status,
+                'text' => $lost ? 'I never got to finish this one. Ask me again.' : $m->text,
+                'change' => $changes[$m->id] ?? null,
+            ];
+        });
     }
 }

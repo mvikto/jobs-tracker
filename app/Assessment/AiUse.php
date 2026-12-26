@@ -7,7 +7,6 @@ use App\Enums\MailStatus;
 use App\Jobs\AssessJobPosting;
 use App\Jobs\ClassifyReply;
 use App\Jobs\ExtractCv;
-use App\Jobs\RunClaudeCodeCheck;
 use App\Jobs\RunClaudeCodeReplies;
 use App\Jobs\SuggestKeywords;
 use App\Models\AppSetting;
@@ -16,6 +15,7 @@ use App\Models\JobAssessment;
 use App\Models\MailMessage;
 use App\Models\Profile;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The owner's switch for everything that spends Claude tokens: job checks, replies, CV reading, keywords and Clippy.
@@ -61,18 +61,23 @@ final class AiUse
         }
         $settings->update(['ai_paused_at' => null]);
 
-        return self::startApiWork() + self::startClaudeCodeRuns($settings) + self::startCvWork($since);
+        // In one go: hundreds of separate writes would hold up the whole app.
+        return DB::transaction(fn () => self::startApiWork() + self::startClaudeCodeRuns($settings)
+            + self::startCvWork($since), 5);
     }
 
     /** A task may still be on the queue too; the jobs skip a row that is already done, so none is paid for twice. */
     private static function startApiWork(): int
     {
-        $checks = JobAssessment::where('status', AssessmentStatus::Queued)->oldest('id')->pluck('id');
-        $checks->each(fn (int $id) => AssessJobPosting::dispatch($id));
+        $checks = JobAssessment::where('status', AssessmentStatus::Queued)->oldest('id')->pluck('error', 'id');
+        JobAssessment::whereIn('id', $checks->keys())->toBase()->update(['run_requested_at' => now()]);
+        $checks->keys()->each(fn (int $id) => AssessJobPosting::dispatch($id));
         $replies = MailMessage::where('status', MailStatus::Queued)->oldest('id')->pluck('id');
         $replies->each(fn (int $id) => ClassifyReply::dispatch($id));
 
-        return $checks->count() + $replies->count();
+        // Those over the daily limit go back to waiting for tomorrow at once.
+        return $checks->reject(fn (?string $why) => $why === AssessJobPosting::DAILY_LIMIT)->count()
+            + $replies->count();
     }
 
     /** Only runs that were asked for; jobs that simply wait for the owner to press "Check now" keep waiting. */
@@ -83,7 +88,7 @@ final class AiUse
         JobAssessment::whereIn('id', $checks->pluck('id'))->update(['run_requested_at' => now()]);
         $byModel = $checks->groupBy(fn (JobAssessment $a) => $a->run_model ?? $settings->default_model);
         foreach ($byModel as $model => $group) {
-            RunClaudeCodeCheck::dispatch(array_values($group->pluck('id')->map(intval(...))->all()), (string) $model);
+            Assessments::startRuns(array_values($group->pluck('id')->map(intval(...))->all()), (string) $model);
         }
 
         $replies = MailMessage::where('status', MailStatus::Waiting)->whereNotNull('run_requested_at')
@@ -105,9 +110,10 @@ final class AiUse
         $versions = CvVersion::where(fn ($q) => $q->where('id', $activeId)->orWhere('updated_at', '>=', $since))
             ->where(fn ($q) => $q->whereNull('details')->orWhereNull('keyword_suggestions'))->get();
         foreach ($versions as $version) {
+            $version->startReading();
             $version->details === null
                 ? ExtractCv::dispatch($version->id, true)
-                : SuggestKeywords::dispatch($version->id);
+                : SuggestKeywords::dispatch($version->id, true);
         }
 
         return $versions->count();

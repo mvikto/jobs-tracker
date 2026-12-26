@@ -219,6 +219,27 @@ it('replaces and undoes earlier changes, but only the owner\'s own', function ()
         ->and(PageChange::applied($this->user)->pluck('title')->all())->toBe(['Bigger cards']);
 });
 
+it('sends the newest changes whole when all of them together are too long', function () {
+    foreach (['oldest', 'older', 'newer', 'newest'] as $title) {
+        ($this->change)(['title' => $title, 'css' => '', 'js' => str_repeat('a', 30000)]);
+    }
+    $seen = '';
+    $this->mock(ClaudeGateway::class, function ($claude) use (&$seen) {
+        $claude->shouldReceive('chat')->andReturn($this->onIt);
+        $claude->shouldReceive('structured')->andReturnUsing(function (...$sent) use (&$seen) {
+            $seen = $sent[4];
+
+            return ($this->code)();
+        });
+    });
+
+    ($this->ask)('Make the cards bigger');
+
+    preg_match('/^Saved changes: (.*)$/m', $seen, $found);
+    expect(array_map(fn (array $c) => [$c['title'], isset($c['js'])], json_decode($found[1], true)))
+        ->toBe([['oldest', false], ['older', true], ['newer', true], ['newest', true]]);
+});
+
 it('works through Claude Code too', function () {
     AppSetting::current()->update(['assessment_mode' => AssessmentMode::ClaudeCode]);
     $this->mock(ClaudeCodeCli::class, function ($cli) {

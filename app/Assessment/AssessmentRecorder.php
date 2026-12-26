@@ -22,7 +22,8 @@ class AssessmentRecorder
     /** @param array<string, mixed> $data an object matching AssessmentSchema */
     public function record(JobAssessment $assessment, array $data, ?string $model = null): void
     {
-        $job = $assessment->jobPosting;
+        // As it is now: the owner may have moved the job or taken it back while Claude was reading.
+        $job = $assessment->jobPosting->refresh();
         $profile = Profile::current();
         $eligibility = Eligibility::tryFrom($data['eligibility']['verdict'] ?? '') ?? Eligibility::Unclear;
 

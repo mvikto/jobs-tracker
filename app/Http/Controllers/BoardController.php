@@ -2,15 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\AiUse;
 use App\Assessment\Rechecks;
 use App\Board\StageRules;
 use App\Enums\ClosedReason;
+use App\Enums\Eligibility;
 use App\Enums\MailStatus;
 use App\Enums\Stage;
 use App\Models\JobPosting;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -21,14 +24,23 @@ class BoardController extends Controller
 
     private StageRules $rules;
 
+    private bool $paused = false;
+
     public function index(Request $request): Response
     {
         $this->rules = StageRules::load();
+        $this->paused = AiUse::paused();
         // Without the posting's text: it is long, and the cards do not show it.
         $columns = ['id', 'title', 'company_id', 'location_text', 'source', 'stage', 'stage_changed_at', 'step',
             'closed_reason', 'posting_closed_at', 'skip_reason', 'created_at', 'stage_set_by', 'stage_before',
             'suggested_stage', 'suggested_closed_reason', 'suggested_rule'];
-        $query = JobPosting::select($columns)->with(['company', 'latestAssessment', 'latestVerdict'])->withCount([
+        $query = JobPosting::select($columns)->with([
+            'company', 'latestVerdict',
+            'latestAssessment' => fn (Relation $q) => $q->select([
+                'job_assessments.id', 'job_assessments.job_posting_id', 'status', 'run_requested_at',
+                'job_assessments.updated_at',
+            ]),
+        ])->withCount([
             'mailMessages as replies_waiting' => fn (Builder $q) => $q->whereIn('status', [MailStatus::Waiting, MailStatus::Queued]),
             'mailMessages as replies_to_review' => fn (Builder $q) => $q->whereNotNull('suggested_stage')->whereNull('suggestion_handled_at'),
         ]);
@@ -36,7 +48,8 @@ class BoardController extends Controller
         if ($request->query('view') === 'skipped') {
             return Inertia::render('Board', [
                 'view' => 'skipped',
-                'skipped' => $query->whereNotNull('skip_reason')->latest()->get()->map($this->card(...)),
+                'skipped' => $this->finished($query->whereNotNull('skip_reason')->latest()->get()->toBase()
+                    ->map($this->card(...))),
                 'closedReasons' => array_column(ClosedReason::cases(), 'value'),
             ]);
         }
@@ -44,15 +57,11 @@ class BoardController extends Controller
         $jobs = $query->whereNull('skip_reason')->latest('stage_changed_at')->get()->groupBy(fn (JobPosting $j) => $j->stage->value);
         $lanes = [];
         foreach (Stage::cases() as $stage) {
-            $lane = $jobs->get($stage->value, new Collection);
-            if ($stage === Stage::Inbox) {
-                $lane = $lane->sortBy([
-                    fn (JobPosting $a, JobPosting $b) => $this->outsideHours($a) <=> $this->outsideHours($b),
-                    fn (JobPosting $a, JobPosting $b) => $this->rank($a) <=> $this->rank($b),
-                    fn (JobPosting $a, JobPosting $b) => $this->sortScore($b) <=> $this->sortScore($a),
-                ]);
-            }
-            $lanes[$stage->value] = $lane->values()->map($this->card(...));
+            $cards = ($jobs->get($stage->value)?->toBase() ?? new Collection)->map($this->card(...));
+            // Jobs with working hours outside the owner's window go to the bottom of the Inbox.
+            $lanes[$stage->value] = $this->finished($stage === Stage::Inbox
+                ? $cards->sortBy(fn (array $c) => [$c['outside_hours'], $this->rank($c), -$this->sortScore($c)])
+                : $cards);
         }
 
         return Inertia::render('Board', [
@@ -64,26 +73,35 @@ class BoardController extends Controller
         ]);
     }
 
+    /**
+     * Inertia looks through every value of an array for props of its own kinds, which for a full board takes longer
+     * than making the cards. It leaves objects alone.
+     *
+     * @param  Collection<int, array<string, mixed>>  $cards
+     * @return list<object>
+     */
+    private function finished(Collection $cards): array
+    {
+        return array_values($cards->map(fn (array $card) => (object) $card)->all());
+    }
+
     /** Points a priority country adds when ranking, as if the fit were that much higher. */
     private const PRIORITY_POINTS = 10;
 
-    /** Jobs with working hours outside the owner's window go to the bottom of the Inbox. */
-    private function outsideHours(JobPosting $job): bool
+    /** @param  array<string, mixed>  $card */
+    private function sortScore(array $card): int
     {
-        return (bool) ($job->latestVerdict?->data['location']['timezone_mismatch'] ?? false);
+        return ($card['fit_score'] ?? -1) + ($card['priority'] ? self::PRIORITY_POINTS : 0);
     }
 
-    private function sortScore(JobPosting $job): int
+    /**
+     * Assessed jobs by eligibility; not yet assessed ones last.
+     *
+     * @param  array<string, mixed>  $card
+     */
+    private function rank(array $card): int
     {
-        $a = $job->latestVerdict;
-
-        return ($a->fit_score ?? -1) + (($a?->data['location']['priority'] ?? false) ? self::PRIORITY_POINTS : 0);
-    }
-
-    /** Assessed jobs by eligibility; not yet assessed ones last. */
-    private function rank(JobPosting $job): int
-    {
-        return $job->latestVerdict?->eligibility?->rank() ?? PHP_INT_MAX;
+        return Eligibility::tryFrom((string) $card['eligibility'])?->rank() ?? PHP_INT_MAX;
     }
 
     /** @return array{rule: string, from: string}|null */
@@ -102,6 +120,7 @@ class BoardController extends Controller
     private function card(JobPosting $job): array
     {
         $a = $job->latestVerdict; // stays on the card while a new check is under way
+        $data = $a?->data; // once: every look at it reads the whole JSON again
 
         return [
             'id' => $job->id,
@@ -111,19 +130,20 @@ class BoardController extends Controller
             'source' => $job->source,
             'eligibility' => $a?->eligibility?->value,
             'fit_score' => $a?->fit_score,
-            'fit' => $a?->data['fit'] ?? null,
-            'remote_policy_type' => $a?->data['remote_policy']['type'] ?? null,
+            'fit' => $data['fit'] ?? null,
+            'remote_policy_type' => $data['remote_policy']['type'] ?? null,
             'assessment_status' => $job->latestAssessment?->status->value,
+            'running' => (bool) $job->latestAssessment?->isRunning($this->paused),
             'days_in_stage' => (int) $job->stage_changed_at->diffInDays(now()),
             'step' => $job->step?->value,
             'closed_reason' => $job->closed_reason?->value,
             'posting_closed' => $job->posting_closed_at !== null,
             'skip_reason' => $job->skip_reason?->value,
-            'eligibility_reason' => $a?->data['location']['reason'] ?? $a?->data['eligibility']['reason'] ?? null,
-            'priority' => (bool) ($a?->data['location']['priority'] ?? false),
-            'outside_hours' => $this->outsideHours($job),
-            'distance_km' => $a?->data['location']['distance_km'] ?? null,
-            'quote' => $a?->data['eligibility']['quote'] ?? null,
+            'eligibility_reason' => $data['location']['reason'] ?? $data['eligibility']['reason'] ?? null,
+            'priority' => (bool) ($data['location']['priority'] ?? false),
+            'outside_hours' => (bool) ($data['location']['timezone_mismatch'] ?? false),
+            'distance_km' => $data['location']['distance_km'] ?? null,
+            'quote' => $data['eligibility']['quote'] ?? null,
             'auto_move' => $this->autoMove($job),
             'suggestion' => $job->suggested_stage === null || $job->suggested_rule === null ? null : [
                 'stage' => $job->suggested_stage->value,

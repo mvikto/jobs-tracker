@@ -4,11 +4,14 @@ namespace App\Assessment;
 
 use App\Models\AppSetting;
 use Carbon\CarbonInterval;
+use Closure;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 use Symfony\Component\Process\ExecutableFinder;
+use Throwable;
 
 /**
  * Runs the Claude Code command-line program on this machine, signed in with the owner's subscription (no API key).
@@ -24,7 +27,7 @@ class ClaudeCodeCli
     {
         $configured = AppSetting::current()->claude_cli_path;
         if (filled($configured)) {
-            return is_file($configured) && is_executable($configured) ? $configured : null;
+            return $this->runs($configured) ? $configured : null;
         }
 
         $onPath = (new ExecutableFinder)->find('claude');
@@ -32,12 +35,13 @@ class ClaudeCodeCli
             return $onPath;
         }
 
-        $home = getenv('HOME') ?: ($_SERVER['HOME'] ?? null);
+        $home = getenv('HOME') ?: ($_SERVER['HOME'] ?? null) ?: getenv('USERPROFILE');
         if (! $home) {
             return null;
         }
-        foreach (["{$home}/.local/bin/claude", "{$home}/.claude/local/claude"] as $path) {
-            if (is_file($path) && is_executable($path)) {
+        $claude = windows_os() ? 'claude.exe' : 'claude';
+        foreach (["{$home}/.local/bin/{$claude}", "{$home}/.claude/local/{$claude}"] as $path) {
+            if ($this->runs($path)) {
                 return $path;
             }
         }
@@ -45,12 +49,19 @@ class ClaudeCodeCli
         // The copy inside an editor extension (VS Code, Cursor...): the newest version wins.
         $bundled = [];
         foreach (['.vscode', '.vscode-server', '.cursor', '.windsurf'] as $editor) {
-            $bundled = [...$bundled, ...(glob("{$home}/{$editor}/extensions/anthropic.claude-code-*/resources/native-binary/claude") ?: [])];
+            $extension = "{$home}/{$editor}/extensions/anthropic.claude-code-*";
+            $bundled = [...$bundled, ...(glob("{$extension}/resources/native-binary/{$claude}") ?: [])];
         }
-        $bundled = array_values(array_filter($bundled, fn (string $p) => is_executable($p)));
+        $bundled = array_values(array_filter($bundled, $this->runs(...)));
         usort($bundled, fn (string $a, string $b) => strnatcmp($b, $a));
 
         return $bundled[0] ?? null;
+    }
+
+    /** Windows has no such mark on a file, and PHP then says no to claude.cmd, which is what npm installs. */
+    private function runs(string $path): bool
+    {
+        return is_file($path) && (windows_os() || is_executable($path));
     }
 
     /**
@@ -67,13 +78,31 @@ class ClaudeCodeCli
     /**
      * Asks one question without any tools.
      *
+     * @param  Closure|null  $eachSecond  called while Claude Code works; it ends the work by throwing something
      * @return array{error: string|null, text: string|null}
      *
      * @throws AiPaused
      */
-    public function ask(string $prompt, string $system, ?string $model = null, int $timeout = 120): array
+    public function ask(string $prompt, string $system, ?string $model = null, int $timeout = 120,
+        ?Closure $eachSecond = null): array
     {
-        return $this->execute($prompt, $model, ['--system-prompt', $system], $timeout);
+        // Through a file, as the prompt goes through the input: Windows cuts a long command line off without a word.
+        $file = $this->folder().'/system-'.Str::ulid().'.md';
+        File::put($file, $system);
+        try {
+            return $this->execute($prompt, $model, ['--system-prompt-file', $file], $timeout, $eachSecond);
+        } finally {
+            File::delete($file);
+        }
+    }
+
+    /** An empty folder of its own to run in, so no project's CLAUDE.md or settings are picked up. */
+    private function folder(): string
+    {
+        $dir = storage_path('app/claude-code');
+        File::ensureDirectoryExists($dir);
+
+        return $dir;
     }
 
     /**
@@ -82,7 +111,8 @@ class ClaudeCodeCli
      *
      * @throws AiPaused
      */
-    private function execute(string $prompt, ?string $model, array $options, int $timeout): array
+    private function execute(string $prompt, ?string $model, array $options, int $timeout,
+        ?Closure $eachSecond = null): array
     {
         AiUse::ensureNotPaused();
         $binary = $this->binary();
@@ -99,7 +129,7 @@ class ClaudeCodeCli
             ]]
             : (object) [];
         $command = [
-            $binary, '-p', $prompt,
+            $binary, '-p',
             '--mcp-config', json_encode(['mcpServers' => $servers], JSON_THROW_ON_ERROR),
             '--strict-mcp-config',
             '--tools', '',
@@ -112,16 +142,15 @@ class ClaudeCodeCli
             array_push($command, '--model', $model);
         }
 
-        // An empty folder of its own, so no project's CLAUDE.md or settings are picked up.
-        $dir = storage_path('app/claude-code');
-        File::ensureDirectoryExists($dir);
-
         try {
-            $process = Process::path($dir)->timeout($timeout)->input('')->start($command);
+            $process = Process::path($this->folder())->timeout($timeout)->input($prompt)->start($command);
             while ($process->running()) {
-                if (AiUse::paused()) {
-                    $process->stop(5); // the owner paused AI use: end the run now, not in 20 minutes
-                    throw new AiPaused;
+                try {
+                    AiUse::ensureNotPaused();
+                    $eachSecond && $eachSecond();
+                } catch (Throwable $e) {
+                    $process->stop(5); // the owner paused AI use, say: end the run now, not in 20 minutes
+                    throw $e;
                 }
                 $process->ensureNotTimedOut();
                 Sleep::for(1)->second();

@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Assessment\AiPaused;
+use App\Assessment\ClaudeError;
 use App\Assessment\ClaudeGateway;
 use App\Cv\KeywordSuggestions;
 use App\Enums\AssessmentMode;
@@ -11,6 +12,7 @@ use App\Models\CvVersion;
 use App\Models\Profile;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 /** API mode: asks Claude for search keywords from one CV version's details. In Claude Code mode the MCP tools do this. */
 class SuggestKeywords implements ShouldQueue
@@ -21,7 +23,8 @@ class SuggestKeywords implements ShouldQueue
 
     public int $timeout = 300;
 
-    public function __construct(public int $cvVersionId) {}
+    /** @param  bool  $onlyIfMissing  skip a CV that has some by now: resuming AI use may queue the same one twice */
+    public function __construct(public int $cvVersionId, public bool $onlyIfMissing = false) {}
 
     public static function apiAvailable(): bool
     {
@@ -34,7 +37,8 @@ class SuggestKeywords implements ShouldQueue
     {
         $version = CvVersion::find($this->cvVersionId);
         $settings = AppSetting::current();
-        if (! $version || $version->details === null || blank($settings->claude_api_key)) {
+        if (! $version || $version->details === null || blank($settings->claude_api_key)
+            || ($this->onlyIfMissing && $version->keyword_suggestions !== null)) {
             return;
         }
         try {
@@ -42,10 +46,19 @@ class SuggestKeywords implements ShouldQueue
                 KeywordSuggestions::INSTRUCTIONS, KeywordSuggestions::input($version, Profile::current()),
                 KeywordSuggestions::schema());
         } catch (AiPaused) {
-            return; // no suggestions yet; AiUse::resume() asks again
+            $version->touch();
+
+            return; // no suggestions yet; AiUse::resume() asks again for what was held since the pause
         }
         if (is_array($result['data'] ?? null)) {
             KeywordSuggestions::save($version, $result['data']);
+        } else {
+            $version->update(['read_error' => __('Claude gave no usable answer. Try again.')]);
         }
+    }
+
+    public function failed(?Throwable $e): void
+    {
+        CvVersion::find($this->cvVersionId)?->update(['read_error' => ClaudeError::explain($e)]);
     }
 }

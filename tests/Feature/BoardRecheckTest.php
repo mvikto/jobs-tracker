@@ -56,7 +56,7 @@ it('knows which jobs were checked with an earlier CV', function () use ($newCv, 
     expect($counts())->toBe(['outdated' => 1, 'total' => 1]);
     $this->get('/board')->assertInertia(fn (Assert $page) => $page
         ->where('recheck.outdated', 1)->where('recheck.total', 1)
-        ->where('recheck.model', 'claude-haiku-5-5')->where('recheck.left_today', 5));
+        ->where('recheck.model', 'Claude Haiku 5.5')->where('recheck.left_today', 5));
 
     recordedJob();
     expect($counts())->toBe(['outdated' => 1, 'total' => 2]);
@@ -125,6 +125,31 @@ it('does not take a job the owner already works on off the board', function () {
     expect($applied->fresh()->skip_reason)->toBeNull()
         ->and($applied->latestVerdict()->first()->eligibility)->toBe(Eligibility::NotEligible)
         ->and($inbox->fresh()->skip_reason)->not->toBeNull();
+});
+
+it('leaves a job on the board that the owner moved while Claude was reading it', function () {
+    $job = JobPosting::create(['description' => 'Senior PHP', 'title' => 'PHP']);
+    $check = Assessments::queue($job)->load('jobPosting');
+    JobPosting::find($job->id)->update(['stage' => Stage::Applied]);
+
+    app(AssessmentRecorder::class)->record($check, ['eligibility' => ['verdict' => 'not_eligible'], 'fit_score' => 70]);
+
+    expect($job->fresh()->skip_reason)->toBeNull()->and($job->fresh()->stage)->toBe(Stage::Applied);
+});
+
+it('offers the re-check after the owner corrected the skills of the active CV', function () use ($counts) {
+    $cv = CvVersion::create(['number' => 9, 'label' => 'EN', 'text' => 'CV', 'skills' => ['PHP'],
+        'details' => ['skills' => [['name' => 'PHP']]]]);
+    $cv->activate();
+    recordedJob();
+    $save = fn (string $skills) => $this->put("/cv/{$cv->id}", ['label' => 'EN', 'text' => 'CV', 'skills' => $skills])
+        ->assertSessionHasNoErrors();
+
+    $save('PHP');
+    expect($counts()['outdated'])->toBe(0);
+
+    $save('PHP, Vue');
+    expect($counts()['outdated'])->toBe(1);
 });
 
 it('starts nothing while AI use is paused', function () {

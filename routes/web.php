@@ -73,6 +73,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('sources.himalayas-key.update');
     Route::delete('sources/himalayas/api-key', [SourceController::class, 'removeHimalayasKey'])
         ->name('sources.himalayas-key.destroy');
+    Route::post('sources/run', [SourceController::class, 'runAll'])->name('sources.run-all');
     Route::get('sources/{board}/companies', [AtsCompanyController::class, 'index'])->name('sources.companies.index');
     Route::post('sources/{board}/companies', [AtsCompanyController::class, 'store'])->name('sources.companies.store');
     Route::patch('sources/{board}/companies/{company}', [AtsCompanyController::class, 'update'])
@@ -85,6 +86,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('cv/{cvVersion}', [CvVersionController::class, 'show'])->name('cv.show');
     Route::put('cv/{cvVersion}', [CvVersionController::class, 'update'])->name('cv.update');
     Route::post('cv/{cvVersion}/activate', [CvVersionController::class, 'activate'])->name('cv.activate');
+    Route::post('cv/{cvVersion}/read', [CvVersionController::class, 'read'])->name('cv.read');
     Route::get('cv/{cvVersion}/file', [CvVersionController::class, 'file'])->name('cv.file');
     Route::get('cv/{cvVersion}/preview', [CvVersionController::class, 'preview'])->name('cv.preview');
     Route::delete('cv/{cvVersion}', [CvVersionController::class, 'destroy'])->name('cv.destroy');

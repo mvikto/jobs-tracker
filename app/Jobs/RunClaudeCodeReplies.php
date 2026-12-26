@@ -8,12 +8,12 @@ use App\Enums\MailStatus;
 use App\Mcp\Prompts\CheckReplies;
 use App\Models\AppSetting;
 use App\Models\MailMessage;
-use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
 /** Claude Code mode: runs Claude Code on this machine to sort the waiting replies, as if the owner had typed the command. */
-class RunClaudeCodeReplies implements ShouldBeUnique, ShouldQueue
+class RunClaudeCodeReplies implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
     use Queueable;
 
@@ -27,6 +27,7 @@ class RunClaudeCodeReplies implements ShouldBeUnique, ShouldQueue
         if (! $requested()->exists()) {
             return; // an earlier run already sorted them
         }
+        RunClaudeCodeCheck::keepWaiting();
 
         // Sorting a reply is a small task: the default model is plenty.
         try {
