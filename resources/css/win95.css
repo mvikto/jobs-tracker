@@ -1,0 +1,795 @@
+/* The Windows 95 look: grey 3D surfaces, a navy title bar on a teal desktop, square corners, system fonts.
+   Everything is drawn here with plain CSS; no artwork from Windows is used. Outside any @layer on purpose, so it
+   wins over the utility classes in the components. */
+html.win95 {
+    color-scheme: light;
+    font-size: 14px;
+    --text-xs: 0.82rem;
+    --radius: 0px;
+    --w95-face: #c0c0c0;
+    --w95-raised:
+        inset -1px -1px #0a0a0a, inset 1px 1px #fff, inset -2px -2px #808080,
+        inset 2px 2px #dfdfdf;
+    --w95-pressed:
+        inset -1px -1px #fff, inset 1px 1px #0a0a0a, inset -2px -2px #dfdfdf,
+        inset 2px 2px #808080;
+    --w95-sunken:
+        inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf,
+        inset 2px 2px #0a0a0a;
+    --w95-taskbar: 30px;
+
+    --background: #c0c0c0;
+    --foreground: #000;
+    --card: #c0c0c0;
+    --card-foreground: #000;
+    --popover: #c0c0c0;
+    --popover-foreground: #000;
+    --primary: #000080;
+    --primary-foreground: #fff;
+    --secondary: #d4d0c8;
+    --secondary-foreground: #000;
+    --muted: #d4d0c8;
+    --muted-foreground: #383838;
+    --accent: #000080;
+    --accent-foreground: #fff;
+    --destructive: #8b0000;
+    --destructive-foreground: #fff;
+    --success: #004d00;
+    --success-foreground: #fff;
+    --success-soft: #d5e8d5;
+    --warning: #633600;
+    --warning-foreground: #fff;
+    --warning-soft: #ffffe1;
+    --danger: #8b0000;
+    --danger-foreground: #fff;
+    --danger-soft: #f6dada;
+    --info: #000080;
+    --info-foreground: #fff;
+    --info-soft: #dbe4f6;
+    --border: #808080;
+    --input: #808080;
+    --ring: #000;
+    --sidebar: #c0c0c0;
+    --sidebar-foreground: #000;
+    --sidebar-primary: #000080;
+    --sidebar-primary-foreground: #fff;
+    --sidebar-accent: #000080;
+    --sidebar-accent-foreground: #fff;
+    --sidebar-border: #808080;
+    --sidebar-ring: #000;
+}
+
+html.win95,
+html.win95 body {
+    background: #008080;
+}
+
+html.win95 body,
+html.win95 :is(button, input, select, textarea) {
+    font-family:
+        'MS Sans Serif', 'Microsoft Sans Serif', Tahoma, Geneva, Verdana,
+        sans-serif;
+    -webkit-font-smoothing: none;
+}
+
+html.win95 *,
+html.win95 *::before,
+html.win95 *::after {
+    border-radius: 0 !important;
+    transition-duration: 0s !important;
+}
+
+/* Selected text on navy; app.css does the same for the other filled colours. */
+html.win95
+    :is(
+        [data-slot='page-header'],
+        [data-slot='window-title'],
+        [data-sidebar='menu-button'][data-active='true'],
+        .bg-accent,
+        .bg-sidebar-accent
+    ) {
+    --selection: #fff;
+    --selection-text: #000080;
+}
+
+html.win95 [data-slot='page-header'] [data-slot='button']:not(.bg-warning\!) {
+    --selection: #000080;
+    --selection-text: #fff;
+}
+
+/* The desktop, and the page as a window on it: over the whole desktop until it is pulled loose. */
+html.win95 [data-slot='sidebar-wrapper'] {
+    background: #008080;
+}
+
+html.win95 [data-slot='sidebar-inset'] {
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+@media (width < 768px) {
+    html.win95:not(.framed) [data-slot='sidebar-wrapper'] {
+        padding-bottom: var(--w95-taskbar);
+    }
+
+    html.win95 [data-slot='sidebar-inset'] {
+        padding: 3px;
+    }
+}
+
+@media (width >= 768px) {
+    html.win95:not(.framed) :is([data-slot='sidebar-inset'], [data-window]) {
+        position: fixed;
+        inset: 0 0 var(--w95-taskbar);
+        width: auto;
+        max-width: none;
+        margin: 0;
+        border: 4px solid var(--w95-face);
+        background: var(--w95-face);
+        box-shadow: none;
+    }
+
+    html.win95:not(.framed) [data-slot='sidebar-inset'] {
+        overflow: auto;
+    }
+
+    /* Beside the panel while that is pinned. A page inside a window has no panel. */
+    html.win95:not(.framed)
+        [data-slot='sidebar'][data-state='expanded']
+        ~ :is(
+            [data-slot='sidebar-inset'],
+            [data-window],
+            [data-slot='desktop']
+        ) {
+        left: var(--sidebar-width);
+    }
+
+    html.win95 [data-window][data-floating] {
+        right: auto;
+        bottom: auto;
+        box-shadow:
+            -1px -1px 0 #fff,
+            1px 1px 0 1px #0a0a0a,
+            -1px -1px 0 1px #dfdfdf;
+    }
+
+    html.win95 [data-window][data-minimized] {
+        visibility: hidden;
+    }
+}
+
+html.win95 [data-window]:not([data-slot]) {
+    display: flex;
+    flex-direction: column;
+}
+
+html.win95 [data-window] > iframe {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+}
+
+html.win95 [data-slot='window-title'] {
+    display: flex;
+    flex-shrink: 0;
+    gap: 8px;
+    align-items: center;
+    height: 24px;
+    padding: 0 3px 0 8px;
+    color: #fff;
+    font-weight: 700;
+    background: #000080;
+}
+
+html.win95 [data-window] > [data-slot='page-header'] {
+    position: sticky;
+    top: 0;
+    left: 0;
+    z-index: 20;
+}
+
+html.win95 [data-window] [data-slot='pinned-bar'] {
+    top: 26px;
+}
+
+html.win95
+    [data-window][data-active='false']
+    > :is([data-slot='page-header'], [data-slot='window-title']) {
+    background: #808080;
+}
+
+/* The board fills its window: only the columns scroll. */
+html.win95 [data-window] > [data-slot='board-page']:has([data-slot='lanes']),
+html.framed [data-slot='board-page']:has([data-slot='lanes']) {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 24rem;
+}
+
+html.win95
+    [data-window]
+    > [data-slot='board-page']:has([data-slot='lanes'])
+    ~ [data-slot='clippy-space'] {
+    display: none;
+}
+
+html.win95 [data-slot='page-header'] {
+    height: auto;
+    min-height: 26px;
+    padding: 2px 3px 2px 6px;
+    border: 0;
+    background: #000080;
+}
+
+html.win95
+    [data-slot='page-header']
+    :is(nav, nav *, p, p *, [data-slot='sidebar-trigger']) {
+    color: #fff;
+    font-weight: 700;
+}
+
+html.win95 [data-slot='page-header'] [data-slot='button'] {
+    height: 20px;
+    padding: 0 8px;
+}
+
+html.win95 [data-slot='page-header'] [data-slot='sidebar-trigger'] {
+    width: 22px;
+    padding: 0;
+    color: #000;
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+/* Buttons. */
+html.win95 [data-slot='button']:not([data-variant='link']) {
+    border: 0;
+    outline-offset: -5px;
+    color: #000;
+    font-weight: 400;
+    opacity: 1;
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+/* Buttons that also open a menu or close a dialog carry that part's name instead. */
+html.win95
+    :is([data-slot='dialog-close'], [data-slot='dropdown-menu-trigger']):is(
+        [data-variant='secondary'],
+        [data-variant='outline']
+    ) {
+    border: 0;
+    color: #000;
+    font-weight: 400;
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+/* Signing in: a window on the empty desktop. */
+html.win95 [data-slot='auth-page'] {
+    background: #008080;
+}
+
+html.win95 [data-slot='auth-window'] {
+    padding: 20px 24px 24px;
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+/* The one that Enter would press has the black frame. */
+html.win95 [data-slot='button']:not([data-variant]) {
+    box-shadow:
+        0 0 0 1px #000,
+        var(--w95-raised);
+}
+
+html.win95 [data-slot='button'][data-variant='destructive'] {
+    color: #8b0000;
+}
+
+html.win95 [data-slot='button'][data-variant='ghost'] {
+    background: transparent;
+    box-shadow: none;
+}
+
+html.win95 [data-slot='button'][data-variant='ghost']:hover {
+    box-shadow:
+        inset 1px 1px #fff,
+        inset -1px -1px #808080;
+}
+
+html.win95 [data-slot='button']:active:not([data-variant='link']) {
+    padding-top: 1px;
+    padding-left: calc(0.75rem + 1px);
+    box-shadow: var(--w95-pressed);
+}
+
+html.win95 [data-slot='button']:is([data-size^='icon']):active {
+    padding: 1px 0 0 1px;
+}
+
+html.win95 [data-slot='button']:focus-visible,
+html.win95 [role='radio']:focus-visible {
+    outline: 1px dotted #000;
+}
+
+html.win95 [data-slot='button']:disabled {
+    color: #6d6d6d;
+    text-shadow: 1px 1px #fff;
+}
+
+/* Toggles that show which one is on (layout and theme pickers, tabs): pressed in, not coloured. */
+html.win95 [role='radio'] {
+    color: #000;
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+html.win95 [role='radio'][aria-checked='true'] {
+    font-weight: 700;
+    background: #dfdfdf repeating-conic-gradient(#fff 0% 25%, #c0c0c0 0% 50%) 0
+        0 / 2px 2px;
+    box-shadow: var(--w95-pressed);
+}
+
+/* Fields. */
+html.win95
+    :is(
+        [data-slot='input'],
+        [data-slot='textarea'],
+        [data-slot='native-select'] select,
+        [data-slot='select-trigger'],
+        [data-slot='file-input'],
+        [data-slot='input-otp-slot']
+    ) {
+    border: 0;
+    color: #000;
+    background: #fff;
+    box-shadow: var(--w95-sunken);
+}
+
+html.win95 [data-slot='input']::placeholder,
+html.win95 [data-slot='textarea']::placeholder {
+    color: #5a5a5a;
+}
+
+html.win95 [data-slot='native-select'] svg {
+    right: 2px;
+    width: 18px;
+    height: calc(100% - 4px);
+    padding: 2px;
+    color: #000;
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+html.win95 input:is([type='checkbox'], [type='radio']) {
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    background: #fff center / 100% no-repeat;
+    box-shadow: var(--w95-sunken);
+}
+
+html.win95 input[type='radio'] {
+    border-radius: 50% !important;
+}
+
+html.win95 input[type='checkbox']:checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 13'\
+ shape-rendering='crispEdges'%3E\
+%3Cpath d='M3 5h1v1h1v1h1V6h1V5h1V4h1V3h1v3H9v1H8v1H7v1H6v1H5V9H4V8H3z'/%3E%3C/svg%3E");
+}
+
+html.win95 input[type='radio']:checked {
+    background-image: radial-gradient(#000 0 2px, transparent 2.6px);
+}
+
+html.win95 input:is([type='checkbox'], [type='radio']):focus-visible {
+    outline: 1px dotted #000;
+    outline-offset: 2px;
+}
+
+/* Panels: cards stand out, lists and lanes sit in. */
+html.win95 .bg-card:not([data-slot], button, a) {
+    border-color: transparent;
+    box-shadow: var(--w95-raised);
+}
+
+html.win95 [data-slot='lane'] {
+    background: #a8a8a8;
+    box-shadow: var(--w95-sunken);
+}
+
+html.win95 [data-slot='pinned-bar'] {
+    background: var(--w95-face);
+}
+
+html.win95 [data-slot='badge'] {
+    font-weight: 400;
+}
+
+/* The side panel is the Start menu, with its banner down the left side. */
+html.win95 [data-slot='sidebar-panel'] {
+    height: calc(100svh - var(--w95-taskbar));
+    padding: 3px 3px 3px 27px;
+    background: linear-gradient(to right, #000080 0 24px, #c0c0c0 24px) 3px
+        3px / calc(100% - 6px) calc(100% - 6px) no-repeat #c0c0c0;
+    box-shadow: var(--w95-raised);
+}
+
+html.win95 [data-slot='sidebar-panel']::before {
+    position: absolute;
+    bottom: 12px;
+    left: 3px;
+    width: 24px;
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 24px;
+    white-space: nowrap;
+    content: 'Jobs Tracker 95';
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+}
+
+html.win95 [data-slot='taskbar'] {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 45;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    height: var(--w95-taskbar);
+    padding: 3px;
+    background: var(--w95-face);
+    box-shadow:
+        inset 0 1px #dfdfdf,
+        inset 0 2px #fff;
+}
+
+html.win95 :is([data-slot='start'], [data-slot='task'], [data-slot='clock']) {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    height: 23px;
+    padding: 0 8px;
+    box-shadow: var(--w95-raised);
+}
+
+html.win95 [data-slot='start'] {
+    font-weight: 700;
+}
+
+html.win95 [data-slot='start']:is([data-pressed='true'], :active) {
+    box-shadow: var(--w95-pressed);
+}
+
+html.win95 [data-slot='task'] {
+    flex: 0 1 180px;
+    min-width: 0;
+}
+
+html.win95 [data-slot='task'][data-pressed='true'] {
+    font-weight: 700;
+    box-shadow: var(--w95-pressed);
+}
+
+/* Dialogs and the chat, once moved. */
+html.win95
+    :is(
+        [data-slot='dialog-content'],
+        [data-slot='clippy-panel']
+    )[data-floating] {
+    position: fixed;
+    max-width: none;
+    max-height: none !important;
+    margin: 0;
+    translate: none;
+}
+
+html.win95 [data-slot='dialog-content'][data-floating] {
+    align-content: start;
+    overflow: auto;
+}
+
+html.win95
+    [data-slot='clippy-panel'][data-floating]
+    > [data-slot='clippy-chat'] {
+    flex: 1;
+    max-height: none;
+}
+
+html.win95
+    :is(
+        [data-slot='page-header'],
+        [data-slot='window-title'],
+        [data-slot='dialog-title'],
+        [data-slot='clippy-panel'] > header
+    ) {
+    cursor: default;
+    user-select: none;
+    touch-action: none;
+}
+
+html.win95[data-w95-cursor='ns'] * {
+    cursor: ns-resize !important;
+}
+
+html.win95[data-w95-cursor='ew'] * {
+    cursor: ew-resize !important;
+}
+
+html.win95[data-w95-cursor='nwse'] * {
+    cursor: nwse-resize !important;
+}
+
+html.win95[data-w95-cursor='nesw'] * {
+    cursor: nesw-resize !important;
+}
+
+/* A CV preview would swallow the pointer on its way over. */
+html.win95[data-w95-drag] {
+    user-select: none;
+}
+
+html.win95[data-w95-drag] :is(iframe, embed, object) {
+    pointer-events: none;
+}
+
+html.win95 [data-slot='window-buttons'] {
+    display: flex;
+    flex-shrink: 0;
+    margin-left: -6px;
+}
+
+html.win95 [data-slot='window-buttons'] button {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 18px;
+    color: #000;
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+html.win95 [data-slot='window-buttons'] button:active {
+    padding: 1px 0 0 1px;
+    box-shadow: var(--w95-pressed);
+}
+
+html.win95 [data-slot='window-buttons'] svg {
+    width: 9px;
+    height: 9px;
+    fill: currentcolor;
+    shape-rendering: crispedges;
+}
+
+html.win95 ::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+}
+
+html.win95 ::-webkit-scrollbar-track {
+    background: repeating-conic-gradient(#fff 0% 25%, #c0c0c0 0% 50%) 0 0 / 2px
+        2px;
+}
+
+html.win95 ::-webkit-scrollbar-thumb {
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+html.win95 ::-webkit-scrollbar-corner {
+    background: var(--w95-face);
+}
+
+html.win95 [data-slot='clock'] {
+    margin-left: auto;
+    box-shadow:
+        inset 1px 1px #808080,
+        inset -1px -1px #fff;
+}
+
+/* Menus, dialogs, tooltips, toasts. */
+html.win95
+    :is(
+        [data-slot='dropdown-menu-content'],
+        [data-slot='dropdown-menu-sub-content'],
+        [data-slot='select-content'],
+        [data-slot='dialog-content'],
+        [data-slot='sheet-content'],
+        [data-sonner-toast]
+    ) {
+    border: 0 !important;
+    background: var(--w95-face) !important;
+    box-shadow:
+        var(--w95-raised),
+        2px 2px 0 rgb(0 0 0 / 35%) !important;
+}
+
+html.win95 [data-slot='dialog-title'] {
+    margin: -1.4rem -1.4rem 0.5rem;
+    padding: 5px 32px 5px 8px;
+    color: #fff;
+    font-size: 1rem;
+    text-align: left;
+    background: #000080;
+}
+
+html.win95 [data-slot='dialog-content'] > [data-slot='dialog-close'],
+html.win95 [data-slot='dialog-content'] > button.absolute {
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 16px;
+    color: #000;
+    opacity: 1;
+    background: var(--w95-face);
+    box-shadow: var(--w95-raised);
+}
+
+html.win95 [data-slot='tooltip-content'] {
+    border: 1px solid #000;
+    color: #000;
+    background: #ffffe1;
+}
+
+/* Those tooltips were plain boxes, without an arrow. */
+html.win95 [data-slot='tooltip-content'] .rotate-45 {
+    display: none !important; /* the arrow sets its own display */
+}
+
+/* The desktop behind the windows. */
+html.win95 [data-slot='desktop'] {
+    position: fixed;
+    inset: 0 0 var(--w95-taskbar);
+    z-index: 5;
+    display: flex;
+    flex-flow: column wrap;
+    gap: 10px;
+    place-content: flex-start;
+    padding: 12px 14px;
+    user-select: none;
+    touch-action: none;
+}
+
+html.win95 [data-slot='desktop-icon'] {
+    display: grid;
+    gap: 3px;
+    justify-items: center;
+    width: 76px;
+    padding: 4px 2px;
+    color: #fff;
+    background: none;
+    border: 0;
+    outline: 0;
+    box-shadow: none;
+}
+
+html.win95 [data-slot='desktop-icon'] span {
+    padding: 1px 3px;
+    white-space: nowrap;
+    border: 1px dotted transparent;
+}
+
+html.win95 [data-slot='desktop-icon'][aria-pressed='true'] span {
+    background: #000080;
+    border-color: #ffff80;
+}
+
+html.win95 [data-slot='desktop-icon']:focus-visible span {
+    border-color: #fff;
+}
+
+html.win95 [data-slot='desktop-icon'][aria-pressed='true'] svg {
+    filter: brightness(0.7) sepia(1) hue-rotate(190deg) saturate(3);
+}
+
+html.win95 [data-slot='desktop-band'] {
+    position: fixed;
+
+    /* One line, on a layer of its own: a second one inside it left pixels behind where the box began. */
+    border: 1px dotted #fff;
+    will-change: transform;
+    contain: strict;
+    pointer-events: none;
+}
+
+/* The paperclip speaks from a yellow note. */
+html.win95 :is([data-slot='clippy-panel'], [data-slot='clippy-quip']) {
+    border: 1px solid #000;
+    color: #000;
+    background: #ffffe1;
+}
+
+/* Progress in blocks. */
+html.win95 [data-slot='progress'] {
+    height: 16px;
+    padding: 3px;
+    background: #c0c0c0;
+    box-shadow:
+        inset 1px 1px #808080,
+        inset -1px -1px #fff;
+}
+
+html.win95 [data-slot='progress-fill'] {
+    background: repeating-linear-gradient(
+        to right,
+        #000080 0 8px,
+        transparent 8px 10px
+    );
+}
+
+/* The global bar sits on the taskbar, where it covers no title. */
+html.win95 [data-test='top-progress'] {
+    inset: auto 84px 8px auto;
+    width: 150px;
+    height: 14px;
+    padding: 3px;
+}
+
+/* On a phone the task button leaves room for it. */
+@media (width < 768px) {
+    html.win95 [data-test='top-progress'] {
+        width: 70px;
+    }
+
+    html.win95 [data-slot='task'] {
+        flex-basis: calc(100vw - 250px);
+    }
+}
+
+/* Scrollbars. */
+html.win95 * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+}
+
+html.win95 ::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+}
+
+html.win95 ::-webkit-scrollbar-track {
+    background: repeating-conic-gradient(#fff 0% 25%, #c0c0c0 0% 50%) 0 0 / 2px
+        2px;
+}
+
+html.win95 ::-webkit-scrollbar-thumb,
+html.win95 ::-webkit-scrollbar-corner {
+    background: var(--w95-face);
+}
+
+html.win95 ::-webkit-scrollbar-thumb {
+    box-shadow: var(--w95-raised);
+}
+
+/* A page inside a window (resources/js/lib/framed.ts): the desktop around it has the rest. */
+html.framed
+    :is(
+        [data-slot='sidebar'],
+        [data-slot='page-header'],
+        [data-slot='clippy'],
+        [data-slot='clippy-space'],
+        [data-slot='taskbar'],
+        [data-test='top-progress']
+    ) {
+    display: none !important;
+}
+
+html.framed [data-slot='sidebar-wrapper'] {
+    height: 100svh;
+    min-height: 0;
+}
+
+html.framed [data-slot='sidebar-inset'] {
+    overflow: auto;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+}

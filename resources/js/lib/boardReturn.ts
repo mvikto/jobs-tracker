@@ -1,9 +1,11 @@
+import { framed } from '@/lib/framed';
 import { pageScrollTop } from '@/lib/pageScroll';
 
 // Remembers which list the owner opened a job from (the board with its search, or the auto-skipped list) and how far
-// it was scrolled, so "Back" on the job page lands exactly there. Kept for this browser tab only.
+// it was scrolled, so "Back" on the job page lands exactly there. Kept for this browser tab (or window
+// of the Windows 95 desktop) only.
 
-const KEY = 'board-return';
+const KEY = framed ? `board-return:${window.name}` : 'board-return';
 
 /** How far the page (y) and the lanes in it (x, laneY) are scrolled. */
 type Spot = { url: string; x: number; y: number; laneY: number };

@@ -15,19 +15,10 @@ export function updateTheme(value: Appearance): void {
         return;
     }
 
-    if (value === 'system') {
-        const mediaQueryList = window.matchMedia(
-            '(prefers-color-scheme: dark)',
-        );
-        const systemTheme = mediaQueryList.matches ? 'dark' : 'light';
+    const dark = value === 'dark' || (value === 'system' && prefersDark());
 
-        document.documentElement.classList.toggle(
-            'dark',
-            systemTheme === 'dark',
-        );
-    } else {
-        document.documentElement.classList.toggle('dark', value === 'dark');
-    }
+    document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.classList.toggle('win95', value === 'win95');
 }
 
 const setCookie = (name: string, value: string, days = 365) => {
@@ -81,6 +72,13 @@ export function initializeTheme(): void {
 
     // Set up system theme change listener...
     mediaQuery()?.addEventListener('change', handleSystemThemeChange);
+
+    // Changed in another tab or window.
+    window.addEventListener('storage', (event) => {
+        if (event.key !== 'appearance' || !event.newValue) return;
+        appearance.value = event.newValue as Appearance;
+        updateTheme(appearance.value);
+    });
 }
 
 const appearance = ref<Appearance>('system');
@@ -101,7 +99,7 @@ export function useAppearance(): UseAppearanceReturn {
             return prefersDark() ? 'dark' : 'light';
         }
 
-        return appearance.value;
+        return appearance.value === 'dark' ? 'dark' : 'light';
     });
 
     function updateAppearance(value: Appearance) {

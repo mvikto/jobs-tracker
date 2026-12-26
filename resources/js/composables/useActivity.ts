@@ -10,6 +10,7 @@ import {
 } from 'vue';
 import { api } from '@/lib/api';
 import { nextDelay, START_DELAY } from '@/lib/activityDelay';
+import { framed, heard } from '@/lib/framed';
 import { activity as activityRoute } from '@/routes';
 
 export type ActivityTask = {
@@ -83,7 +84,7 @@ export function useActivityPolling() {
         clearTimeout(timer);
         // No document: the page is being drawn on the server, which must not start timers.
         if (!defaultDocument || defaultDocument.hidden) return;
-        if (!live.value?.tasks.length) return;
+        if (framed || !live.value?.tasks.length) return;
         timer = setTimeout(ask, delay);
     };
 
@@ -120,7 +121,19 @@ export function useActivityPolling() {
         { immediate: true },
     );
 
+    // In a window of the Windows 95 desktop: the desktop asks, for all of them.
+    useEventListener('message', (event: MessageEvent) => {
+        const message = framed ? heard(event) : null;
+        // Perhaps one of Clippy's changes was switched on or off there.
+        if (message?.kind === 'reload') reloadPage(['pageChanges', 'changes']);
+        if (message?.kind !== 'activity') return;
+        live.value = message.activity;
+        if (message.activity.version === shownVersion) return;
+        shownVersion = message.activity.version;
+        reloadPage();
+    });
     useEventListener(defaultDocument, 'visibilitychange', () => {
+        if (framed) return;
         if (!defaultDocument?.hidden && Date.now() - askedAt > AWAY_MS)
             void ask();
         else plan();

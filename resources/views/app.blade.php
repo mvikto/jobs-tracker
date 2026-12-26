@@ -1,5 +1,8 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}"  @class(['dark' => ($appearance ?? 'system') == 'dark'])>
+<html
+    lang="{{ str_replace('_', '-', app()->getLocale()) }}"
+    @class(['dark' => ($appearance ?? '') === 'dark', 'win95' => ($appearance ?? '') === 'win95'])
+>
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +10,9 @@
         {{-- Inline script to detect system dark mode preference and apply it immediately --}}
         <script>
             (function() {
+                {{-- A page in a window of the Windows 95 desktop, see resources/js/lib/framed.ts --}}
+                document.documentElement.classList.toggle('framed', !!window.frameElement);
+
                 const appearance = '{{ $appearance ?? "system" }}';
 
                 if (appearance === 'system') {
@@ -27,6 +33,10 @@
 
             html.dark {
                 background-color: oklch(0.21 0.012 215);
+            }
+
+            html.win95 {
+                background-color: #008080;
             }
         </style>
 

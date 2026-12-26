@@ -1,4 +1,4 @@
-// A page scrolls with the browser window, unless a theme gives it a box of its own.
+// A page scrolls with the browser window, or inside a window of its own in the Windows 95 theme.
 
 const ownWindow = () => {
     const page = document.querySelector("[data-slot='sidebar-inset']");
@@ -11,3 +11,12 @@ export const pageScrollTop = (): number =>
 
 export const scrollPageTo = (top: number): void =>
     (ownWindow() ?? window).scrollTo(0, top);
+
+/** Restyled scrollbars can keep their old size on screen when the page in the window changes; this draws them anew. */
+export const redrawScrollbars = (): void => {
+    const page = ownWindow();
+    if (!(page instanceof HTMLElement)) return;
+    page.style.overflow = 'hidden';
+    void page.offsetHeight;
+    page.style.overflow = '';
+};
