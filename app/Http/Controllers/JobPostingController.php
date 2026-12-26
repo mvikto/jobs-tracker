@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\AiUse;
 use App\Assessment\Assessments;
 use App\Discovery\Boards;
 use App\Enums\AssessmentStatus;
@@ -48,6 +49,10 @@ class JobPostingController extends Controller
         $assessment = Assessments::queue($job);
         if ($assessment->status === AssessmentStatus::Waiting && AppSetting::current()->auto_check_new_jobs) {
             Assessments::runInClaudeCode([$assessment->id]);
+        }
+        if (AiUse::paused()) {
+            $message = __('Saved. Claude checks it once you resume AI use.');
+            Inertia::flash('toast', ['type' => 'info', 'message' => $message]);
         }
 
         return to_route('jobs.show', $job);

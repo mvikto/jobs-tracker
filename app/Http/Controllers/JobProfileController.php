@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\AiUse;
 use App\Discovery\LocationRule;
 use App\Enums\AssessmentMode;
 use App\Enums\HiringRoute;
@@ -56,6 +57,11 @@ class JobProfileController extends Controller
             return to_route('job-profile.edit');
         }
 
+        if (AiUse::paused()) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(AiUse::PAUSED_MESSAGE)]);
+
+            return to_route('job-profile.edit');
+        }
         if (SuggestKeywords::apiAvailable()) {
             try {
                 // Run here, not through the queue: the owner is waiting for the answer.

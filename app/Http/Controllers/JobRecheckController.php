@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\AiUse;
 use App\Assessment\Assessments;
 use App\Enums\AssessmentStatus;
 use App\Models\AppSetting;
 use App\Models\JobPosting;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 
 class JobRecheckController extends Controller
 {
@@ -15,6 +17,11 @@ class JobRecheckController extends Controller
     public function store(Request $request, JobPosting $jobPosting): RedirectResponse
     {
         $choice = $request->validate(['model' => ['required', 'in:default,recheck']])['model'];
+        if (AiUse::paused()) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(AiUse::PAUSED_MESSAGE)]);
+
+            return back();
+        }
         $settings = AppSetting::current();
         $model = $choice === 'recheck' ? $settings->recheck_model : $settings->default_model;
 
@@ -29,6 +36,11 @@ class JobRecheckController extends Controller
     /** Claude Code mode: check the job now, instead of waiting for the owner to run the command. */
     public function now(JobPosting $jobPosting): RedirectResponse
     {
+        if (AiUse::paused()) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(AiUse::PAUSED_MESSAGE)]);
+
+            return back();
+        }
         $assessment = $jobPosting->assessments()->where('status', AssessmentStatus::Waiting)->latest('id')->first()
             ?? Assessments::queue($jobPosting);
         if ($assessment->status === AssessmentStatus::Waiting) {

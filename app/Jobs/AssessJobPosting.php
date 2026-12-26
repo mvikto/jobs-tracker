@@ -3,6 +3,8 @@
 namespace App\Jobs;
 
 use Anthropic\Core\Exceptions\AnthropicException;
+use App\Assessment\AiPaused;
+use App\Assessment\AiUse;
 use App\Assessment\AssessmentRecorder;
 use App\Assessment\AssessmentSchema;
 use App\Assessment\ClaudeGateway;
@@ -19,6 +21,8 @@ class AssessJobPosting implements ShouldQueue
 {
     use Queueable;
 
+    public const DAILY_LIMIT = 'Waiting: daily limit reached';
+
     /** Unlimited attempts so a job held back by the daily limit can be released and run later. */
     public int $tries = 0;
 
@@ -33,8 +37,12 @@ class AssessJobPosting implements ShouldQueue
     public function handle(ClaudeGateway $gateway): void
     {
         $assessment = JobAssessment::with('jobPosting.company')->find($this->assessmentId);
-        if (! $assessment) {
+        // Already done by an earlier copy of this job (resuming queues held checks again): never pay twice.
+        if (! $assessment || $assessment->status !== AssessmentStatus::Queued) {
             return;
+        }
+        if (AiUse::paused()) {
+            return; // stays queued; AiUse::resume() sends it again
         }
         $settings = AppSetting::current();
         $profile = Profile::current();
@@ -50,7 +58,7 @@ class AssessJobPosting implements ShouldQueue
             return;
         }
         if (JobAssessment::whereDate('called_at', today())->count() >= $settings->max_assessments_per_day) {
-            $assessment->update(['error' => 'Waiting: daily limit reached']);
+            $assessment->update(['error' => self::DAILY_LIMIT]);
             $this->release((int) now()->diffInSeconds(today()->addDay()->addMinutes(5)));
 
             return;
@@ -61,12 +69,16 @@ class AssessJobPosting implements ShouldQueue
         $prompts = new PromptBuilder;
         $effort = $assessment->model === $settings->default_model ? 'low' : 'medium';
 
-        $assessment->update(['called_at' => now(), 'error' => null]);
+        $assessment->update(['called_at' => now(), 'error' => null, 'profile_hash' => $profile->verdictHash()]);
         try {
             $result = $gateway->structured(
                 $settings->claude_api_key, $assessment->model, $effort,
                 $prompts->system($profile), $prompts->user($job, $facts), AssessmentSchema::schema(),
             );
+        } catch (AiPaused) {
+            $assessment->update(['called_at' => null]);
+
+            return;
         } catch (AnthropicException $e) {
             $this->markFailed($assessment, $e->getMessage());
 

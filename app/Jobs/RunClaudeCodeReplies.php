@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Assessment\AiPaused;
 use App\Assessment\ClaudeCodeCli;
 use App\Enums\MailStatus;
 use App\Mcp\Prompts\CheckReplies;
@@ -28,7 +29,11 @@ class RunClaudeCodeReplies implements ShouldBeUnique, ShouldQueue
         }
 
         // Sorting a reply is a small task: the default model is plenty.
-        $error = $cli->run(CheckReplies::text(), AppSetting::current()->default_model);
+        try {
+            $error = $cli->run(CheckReplies::text(), AppSetting::current()->default_model);
+        } catch (AiPaused) {
+            return; // what is left stays marked; AiUse::resume() starts a new run for it
+        }
 
         // What is still waiting was not sorted: say why, and let the owner try again.
         $requested()->update(['run_requested_at' => null, 'error' => $error ?? 'Claude Code finished without sorting this reply.']);

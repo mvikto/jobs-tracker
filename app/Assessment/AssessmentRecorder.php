@@ -6,6 +6,7 @@ use App\Board\StageRules;
 use App\Enums\AssessmentStatus;
 use App\Enums\Eligibility;
 use App\Enums\SkipReason;
+use App\Enums\Stage;
 use App\Location\LocationCheck;
 use App\Models\Company;
 use App\Models\JobAssessment;
@@ -35,6 +36,7 @@ class AssessmentRecorder
             'eligibility' => $eligibility,
             'fit_score' => $data['fit']['score'],
             'data' => $data,
+            'profile_hash' => $assessment->profile_hash ?? $profile->verdictHash(),
             ...($model ? ['model' => $model] : []),
         ]);
 
@@ -44,7 +46,8 @@ class AssessmentRecorder
             'company_id' => $job->company_id || blank($data['company_name'] ?? null) ? null : Company::findOrCreateByName($data['company_name'])->id,
         ]);
         $skip = self::skipReason($eligibility, $data['location']);
-        if ($skip && $job->overridden_at === null) {
+        // Only from the Inbox: a job the owner already works on must not vanish because it was checked again.
+        if ($skip && $job->overridden_at === null && $job->stage === Stage::Inbox) {
             $updates['skip_reason'] = $skip;
         } elseif (! $skip && $job->skip_reason?->fromCheck()) {
             $updates['skip_reason'] = null;
@@ -85,6 +88,7 @@ class AssessmentRecorder
             'status' => AssessmentStatus::Done,
             'eligibility' => Eligibility::Unclear,
             'data' => ['eligibility' => ['verdict' => 'unclear', 'reason' => $reason, 'quote' => null]],
+            'profile_hash' => $assessment->profile_hash ?? Profile::current()->verdictHash(),
         ]);
     }
 }

@@ -35,17 +35,19 @@ class Assessments
 
     /**
      * Claude Code mode: start Claude Code on this machine for these waiting checks now (all waiting ones when empty),
-     * instead of waiting for the owner to run the command.
+     * instead of waiting for the owner to run the command. While AI use is paused they are only marked: the run starts
+     * when the owner resumes (AiUse::resume).
      *
      * @param  list<int>  $assessmentIds
      */
     public static function runInClaudeCode(array $assessmentIds = [], ?string $model = null): int
     {
+        $model ??= AppSetting::current()->default_model;
         $marked = JobAssessment::where('status', AssessmentStatus::Waiting)
             ->when($assessmentIds, fn ($q, array $ids) => $q->whereIn('id', $ids))
-            ->update(['run_requested_at' => now(), 'error' => null]);
-        if ($marked > 0) {
-            RunClaudeCodeCheck::dispatch($assessmentIds, $model ?? AppSetting::current()->default_model);
+            ->update(['run_requested_at' => now(), 'run_model' => $model, 'error' => null]);
+        if ($marked > 0 && ! AiUse::paused()) {
+            RunClaudeCodeCheck::dispatch($assessmentIds, $model);
         }
 
         return $marked;

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Assessment\AiUse;
 use App\Discovery\Boards;
 use App\Enums\ClosedReason;
 use App\Enums\MailStatus;
@@ -94,7 +95,8 @@ class MailMessage extends Model
             'provider_label' => $account?->provider()->label(),
             'error' => $this->error,
             'waiting' => in_array($this->status, [MailStatus::Waiting, MailStatus::Queued], true),
-            'running' => $this->status === MailStatus::Queued || $this->run_requested_at !== null,
+            'running' => ($this->status === MailStatus::Queued || $this->run_requested_at !== null)
+                && ! AiUse::paused(),
         ];
     }
 }

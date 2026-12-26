@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\Rechecks;
 use App\Cv\CvExtraction;
 use App\Cv\CvExtractionFailed;
 use App\Cv\CvTextExtractor;
@@ -93,6 +94,7 @@ class CvVersionController extends Controller
                 'preview' => $cvVersion->previewKind(),
             ],
             'versions' => CvVersion::orderByDesc('number')->get(['id', 'number', 'label']),
+            'recheck' => $cvVersion->isActive() ? Rechecks::summary() : null,
             'compare' => $compare && $compare !== $cvVersion->id
                 ? CvVersion::find($compare, ['id', 'number', 'label', 'text'])
                 : null,

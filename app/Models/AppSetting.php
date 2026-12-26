@@ -20,6 +20,8 @@ class AppSetting extends Model
             'assessment_mode' => AssessmentMode::class,
             'auto_check_new_jobs' => 'boolean',
             'stage_rules' => 'array',
+            'ai_paused_at' => 'datetime',
+            'clippy_enabled' => 'boolean',
         ];
     }
 

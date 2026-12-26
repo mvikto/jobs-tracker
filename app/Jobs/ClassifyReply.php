@@ -3,6 +3,8 @@
 namespace App\Jobs;
 
 use Anthropic\Core\Exceptions\AnthropicException;
+use App\Assessment\AiPaused;
+use App\Assessment\AiUse;
 use App\Assessment\ClaudeGateway;
 use App\Enums\MailStatus;
 use App\Mail\MailAuthFailed;
@@ -36,6 +38,9 @@ class ClassifyReply implements ShouldQueue
         if ($message === null || $message->status !== MailStatus::Queued) {
             return;
         }
+        if (AiUse::paused()) {
+            return; // stays queued; AiUse::resume() sends it again
+        }
         $settings = AppSetting::current();
         $account = MailAccount::current();
         if (blank($settings->claude_api_key)) {
@@ -60,6 +65,8 @@ class ClassifyReply implements ShouldQueue
                 return;
             }
             ReplyClassification::save($message, $result['data'], $jobs);
+        } catch (AiPaused) {
+            return;
         } catch (MailAuthFailed|InvalidArgumentException|AnthropicException|RequestException $e) {
             $this->markFailed($message, $e->getMessage());
         }

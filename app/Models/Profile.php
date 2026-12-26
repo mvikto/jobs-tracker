@@ -100,6 +100,17 @@ class Profile extends Model
         return [$offset - $this->tz_window_hours, $offset + $this->tz_window_hours];
     }
 
+    /** Everything a verdict depends on: another value means that jobs checked before may be judged differently now. */
+    public function verdictHash(): string
+    {
+        return md5((string) json_encode($this->only([
+            'cv_text', 'residence_country', 'citizenships', 'timezone', 'hiring_routes', 'has_eu_work_authorization',
+            'needs_visa_sponsorship', 'relocation_countries', 'work_modes', 'places', 'target_regions',
+            'priority_countries', 'tz_window_center', 'tz_window_hours', 'languages', 'target_roles', 'seniority',
+            'min_salary', 'salary_currency', 'must_have_keywords', 'must_not_keywords', 'dealbreakers',
+        ])));
+    }
+
     public function isComplete(): bool
     {
         return filled($this->residence_country) && filled($this->cv_text);

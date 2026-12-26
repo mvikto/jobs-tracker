@@ -1,0 +1,115 @@
+<?php
+
+namespace App\Assessment;
+
+use App\Enums\AssessmentStatus;
+use App\Enums\MailStatus;
+use App\Jobs\AssessJobPosting;
+use App\Jobs\ClassifyReply;
+use App\Jobs\ExtractCv;
+use App\Jobs\RunClaudeCodeCheck;
+use App\Jobs\RunClaudeCodeReplies;
+use App\Jobs\SuggestKeywords;
+use App\Models\AppSetting;
+use App\Models\CvVersion;
+use App\Models\JobAssessment;
+use App\Models\MailMessage;
+use App\Models\Profile;
+use Carbon\CarbonInterface;
+
+/**
+ * The owner's switch for everything that spends Claude tokens: job checks, replies, CV reading and keywords.
+ * While paused, ClaudeGateway and ClaudeCodeCli refuse to call Claude, and the queue's jobs leave their rows as they
+ * are. Resuming hands exactly that held work out again.
+ */
+final class AiUse
+{
+    public const PAUSED_MESSAGE = 'AI use is paused. Resume it with the button at the top of the page.';
+
+    /** For Claude Code, which works through the app's MCP tools. */
+    public const PAUSED_FOR_AGENTS = 'AI use is paused in the app. Stop here, check nothing, and tell the owner to '
+        .'resume it first.';
+
+    public static function paused(): bool
+    {
+        return AppSetting::current()->ai_paused_at !== null;
+    }
+
+    /** @throws AiPaused */
+    public static function ensureNotPaused(): void
+    {
+        if (self::paused()) {
+            throw new AiPaused;
+        }
+    }
+
+    public static function pause(): void
+    {
+        $settings = AppSetting::current();
+        if ($settings->ai_paused_at === null) {
+            $settings->update(['ai_paused_at' => now()]);
+        }
+    }
+
+    /** @return int how many held tasks were started again */
+    public static function resume(): int
+    {
+        $settings = AppSetting::current();
+        $since = $settings->ai_paused_at;
+        if ($since === null) {
+            return 0;
+        }
+        $settings->update(['ai_paused_at' => null]);
+
+        return self::startApiWork() + self::startClaudeCodeRuns($settings) + self::startCvWork($since);
+    }
+
+    /** A task may still be on the queue too; the jobs skip a row that is already done, so none is paid for twice. */
+    private static function startApiWork(): int
+    {
+        $checks = JobAssessment::where('status', AssessmentStatus::Queued)->oldest('id')->pluck('id');
+        $checks->each(fn (int $id) => AssessJobPosting::dispatch($id));
+        $replies = MailMessage::where('status', MailStatus::Queued)->oldest('id')->pluck('id');
+        $replies->each(fn (int $id) => ClassifyReply::dispatch($id));
+
+        return $checks->count() + $replies->count();
+    }
+
+    /** Only runs that were asked for; jobs that simply wait for the owner to press "Check now" keep waiting. */
+    private static function startClaudeCodeRuns(AppSetting $settings): int
+    {
+        $checks = JobAssessment::where('status', AssessmentStatus::Waiting)->whereNotNull('run_requested_at')
+            ->oldest('id')->get(['id', 'run_model']);
+        JobAssessment::whereIn('id', $checks->pluck('id'))->update(['run_requested_at' => now()]);
+        $byModel = $checks->groupBy(fn (JobAssessment $a) => $a->run_model ?? $settings->default_model);
+        foreach ($byModel as $model => $group) {
+            RunClaudeCodeCheck::dispatch(array_values($group->pluck('id')->map(intval(...))->all()), (string) $model);
+        }
+
+        $replies = MailMessage::where('status', MailStatus::Waiting)->whereNotNull('run_requested_at')
+            ->update(['run_requested_at' => now()]);
+        if ($replies > 0) {
+            RunClaudeCodeReplies::dispatch();
+        }
+
+        return $checks->count() + $replies;
+    }
+
+    /** The active CV, and any version saved during the pause, that Claude has not read or taken keywords from yet. */
+    private static function startCvWork(CarbonInterface $since): int
+    {
+        if (! SuggestKeywords::apiAvailable()) {
+            return 0; // Claude Code reads the CV itself at the next check
+        }
+        $activeId = Profile::current()->active_cv_version_id;
+        $versions = CvVersion::where(fn ($q) => $q->where('id', $activeId)->orWhere('updated_at', '>=', $since))
+            ->where(fn ($q) => $q->whereNull('details')->orWhereNull('keyword_suggestions'))->get();
+        foreach ($versions as $version) {
+            $version->details === null
+                ? ExtractCv::dispatch($version->id, true)
+                : SuggestKeywords::dispatch($version->id);
+        }
+
+        return $versions->count();
+    }
+}

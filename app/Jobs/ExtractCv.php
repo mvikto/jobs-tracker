@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Assessment\AiPaused;
 use App\Assessment\ClaudeGateway;
 use App\Cv\CvExtraction;
 use App\Enums\AssessmentMode;
@@ -19,7 +20,8 @@ class ExtractCv implements ShouldQueue
 
     public int $timeout = 300;
 
-    public function __construct(public int $cvVersionId) {}
+    /** @param  bool  $onlyIfUnread  skip a CV that was read meanwhile: resuming AI use may queue the same one twice */
+    public function __construct(public int $cvVersionId, public bool $onlyIfUnread = false) {}
 
     /** Queue it when the API can be used; otherwise Claude Code reads the CV at the next check (it has no details yet). */
     public static function queueIfApi(CvVersion $version): void
@@ -34,12 +36,16 @@ class ExtractCv implements ShouldQueue
     {
         $version = CvVersion::find($this->cvVersionId);
         $settings = AppSetting::current();
-        if (! $version || blank($settings->claude_api_key)) {
+        if (! $version || blank($settings->claude_api_key) || ($this->onlyIfUnread && $version->details !== null)) {
             return;
         }
 
-        $result = $gateway->structured($settings->claude_api_key, $settings->default_model, 'low',
-            CvExtraction::INSTRUCTIONS, $version->text, CvExtraction::schema());
+        try {
+            $result = $gateway->structured($settings->claude_api_key, $settings->default_model, 'low',
+                CvExtraction::INSTRUCTIONS, $version->text, CvExtraction::schema());
+        } catch (AiPaused) {
+            return; // still unread; AiUse::resume() sends it again
+        }
 
         if (is_array($result['data'] ?? null)) {
             CvExtraction::save($version, $result['data']);

@@ -2,8 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Activity\BackgroundActivity;
 use App\Models\MailMessage;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -43,6 +45,9 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user(),
             ],
             'repliesNeedingYou' => fn () => $request->user() === null ? 0 : MailMessage::needingOwner()->count(),
+            // What runs in the background, and whether AI use is paused.
+            // Also with partial reloads: it carries the version that the page's data belongs to.
+            'activity' => Inertia::always(fn () => $request->user() === null ? null : BackgroundActivity::current()),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

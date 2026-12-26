@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\Rechecks;
 use App\Board\StageRules;
 use App\Enums\ClosedReason;
 use App\Enums\MailStatus;
@@ -23,7 +24,11 @@ class BoardController extends Controller
     public function index(Request $request): Response
     {
         $this->rules = StageRules::load();
-        $query = JobPosting::with(['company', 'latestAssessment'])->withCount([
+        // Without the posting's text: it is long, and the cards do not show it.
+        $columns = ['id', 'title', 'company_id', 'location_text', 'source', 'stage', 'stage_changed_at', 'step',
+            'closed_reason', 'posting_closed_at', 'skip_reason', 'created_at', 'stage_set_by', 'stage_before',
+            'suggested_stage', 'suggested_closed_reason', 'suggested_rule'];
+        $query = JobPosting::select($columns)->with(['company', 'latestAssessment', 'latestVerdict'])->withCount([
             'mailMessages as replies_waiting' => fn (Builder $q) => $q->whereIn('status', [MailStatus::Waiting, MailStatus::Queued]),
             'mailMessages as replies_to_review' => fn (Builder $q) => $q->whereNotNull('suggested_stage')->whereNull('suggestion_handled_at'),
         ]);
@@ -54,6 +59,7 @@ class BoardController extends Controller
             'view' => 'board',
             'lanes' => $lanes,
             'skipped_count' => JobPosting::whereNotNull('skip_reason')->count(),
+            'recheck' => Rechecks::summary(),
             'closedReasons' => array_column(ClosedReason::cases(), 'value'),
         ]);
     }
@@ -64,12 +70,12 @@ class BoardController extends Controller
     /** Jobs with working hours outside the owner's window go to the bottom of the Inbox. */
     private function outsideHours(JobPosting $job): bool
     {
-        return (bool) ($job->latestAssessment?->data['location']['timezone_mismatch'] ?? false);
+        return (bool) ($job->latestVerdict?->data['location']['timezone_mismatch'] ?? false);
     }
 
     private function sortScore(JobPosting $job): int
     {
-        $a = $job->latestAssessment;
+        $a = $job->latestVerdict;
 
         return ($a->fit_score ?? -1) + (($a?->data['location']['priority'] ?? false) ? self::PRIORITY_POINTS : 0);
     }
@@ -77,7 +83,7 @@ class BoardController extends Controller
     /** Assessed jobs by eligibility; not yet assessed ones last. */
     private function rank(JobPosting $job): int
     {
-        return $job->latestAssessment?->eligibility?->rank() ?? PHP_INT_MAX;
+        return $job->latestVerdict?->eligibility?->rank() ?? PHP_INT_MAX;
     }
 
     /** @return array{rule: string, from: string}|null */
@@ -95,7 +101,7 @@ class BoardController extends Controller
     /** @return array<string, mixed> */
     private function card(JobPosting $job): array
     {
-        $a = $job->latestAssessment;
+        $a = $job->latestVerdict; // stays on the card while a new check is under way
 
         return [
             'id' => $job->id,
@@ -105,8 +111,9 @@ class BoardController extends Controller
             'source' => $job->source,
             'eligibility' => $a?->eligibility?->value,
             'fit_score' => $a?->fit_score,
+            'fit' => $a?->data['fit'] ?? null,
             'remote_policy_type' => $a?->data['remote_policy']['type'] ?? null,
-            'assessment_status' => $a?->status->value,
+            'assessment_status' => $job->latestAssessment?->status->value,
             'days_in_stage' => (int) $job->stage_changed_at->diffInDays(now()),
             'step' => $job->step?->value,
             'closed_reason' => $job->closed_reason?->value,

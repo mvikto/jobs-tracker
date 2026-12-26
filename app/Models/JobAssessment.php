@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Assessment\AiUse;
 use App\Enums\AssessmentStatus;
 use App\Enums\Eligibility;
 use Illuminate\Database\Eloquent\Model;
@@ -27,7 +28,8 @@ class JobAssessment extends Model
     {
         return $this->status === AssessmentStatus::Waiting
             && $this->run_requested_at !== null
-            && $this->run_requested_at->gt(now()->subMinutes(30));
+            && $this->run_requested_at->gt(now()->subMinutes(30))
+            && ! AiUse::paused();
     }
 
     /** @return BelongsTo<JobPosting, $this> */

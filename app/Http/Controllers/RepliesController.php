@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\AiUse;
 use App\Enums\AssessmentMode;
 use App\Enums\MailStatus;
 use App\Enums\Stage;
@@ -60,6 +61,11 @@ class RepliesController extends Controller
     /** Sorts the waiting replies now: Claude Code mode starts Claude Code; API mode hands them to the queue. */
     public function sort(): RedirectResponse
     {
+        if (AiUse::paused()) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(AiUse::PAUSED_MESSAGE)]);
+
+            return back();
+        }
         if (AppSetting::current()->assessment_mode === AssessmentMode::ClaudeCode) {
             $count = Replies::sortInClaudeCode();
             $message = $count === 0 ? __('No replies are waiting.') : __('Claude Code is reading :count :replies…', ['count' => $count, 'replies' => Str::plural('reply', $count)]);

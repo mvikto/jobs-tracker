@@ -3,9 +3,11 @@
 namespace App\Assessment;
 
 use App\Models\AppSetting;
+use Carbon\CarbonInterval;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Sleep;
 use Symfony\Component\Process\ExecutableFinder;
 
 /**
@@ -51,25 +53,57 @@ class ClaudeCodeCli
         return $bundled[0] ?? null;
     }
 
-    /** Runs one prompt to the end. Returns null on success, otherwise what went wrong, in a line the owner can act on. */
+    /**
+     * Runs one prompt with this app's tools to the end. Returns null on success, otherwise what went wrong, in a line
+     * the owner can act on.
+     *
+     * @throws AiPaused
+     */
     public function run(string $prompt, ?string $model = null): ?string
     {
+        return $this->execute($prompt, $model, ['--allowedTools', 'mcp__jobs-tracker'], self::TIMEOUT)['error'];
+    }
+
+    /**
+     * Asks one question without any tools.
+     *
+     * @return array{error: string|null, text: string|null}
+     *
+     * @throws AiPaused
+     */
+    public function ask(string $prompt, string $system, ?string $model = null, int $timeout = 120): array
+    {
+        return $this->execute($prompt, $model, ['--system-prompt', $system], $timeout);
+    }
+
+    /**
+     * @param  list<string>  $options
+     * @return array{error: string|null, text: string|null}
+     *
+     * @throws AiPaused
+     */
+    private function execute(string $prompt, ?string $model, array $options, int $timeout): array
+    {
+        AiUse::ensureNotPaused();
         $binary = $this->binary();
         if ($binary === null) {
-            return filled(AppSetting::current()->claude_cli_path)
+            return ['text' => null, 'error' => filled(AppSetting::current()->claude_cli_path)
                 ? 'The Claude Code path in Claude settings does not point to a program.'
-                : 'Claude Code was not found on this computer. Install it, or set its path in Claude settings.';
+                : 'Claude Code was not found on this computer. Install it, or set its path in Claude settings.'];
         }
 
-        $command = [
-            $binary, '-p', $prompt,
-            '--mcp-config', json_encode(['mcpServers' => ['jobs-tracker' => [
+        $servers = in_array('--allowedTools', $options, true)
+            ? ['jobs-tracker' => [
                 'command' => PHP_BINARY,
                 'args' => [base_path('artisan'), 'mcp:start', 'jobs-tracker'],
-            ]]], JSON_THROW_ON_ERROR),
+            ]]
+            : (object) [];
+        $command = [
+            $binary, '-p', $prompt,
+            '--mcp-config', json_encode(['mcpServers' => $servers], JSON_THROW_ON_ERROR),
             '--strict-mcp-config',
             '--tools', '',
-            '--allowedTools', 'mcp__jobs-tracker',
+            ...$options,
             '--setting-sources', 'project',
             '--no-session-persistence',
             '--output-format', 'json',
@@ -83,19 +117,33 @@ class ClaudeCodeCli
         File::ensureDirectoryExists($dir);
 
         try {
-            $result = Process::path($dir)->timeout(self::TIMEOUT)->input('')->run($command);
+            $process = Process::path($dir)->timeout($timeout)->input('')->start($command);
+            while ($process->running()) {
+                if (AiUse::paused()) {
+                    $process->stop(5); // the owner paused AI use: end the run now, not in 20 minutes
+                    throw new AiPaused;
+                }
+                $process->ensureNotTimedOut();
+                Sleep::for(1)->second();
+            }
+            $result = $process->wait();
         } catch (ProcessTimedOutException) {
-            return 'Claude Code took longer than '.intdiv(self::TIMEOUT, 60).' minutes and was stopped.';
+            $limit = CarbonInterval::seconds($timeout)->cascade()->forHumans();
+
+            return ['error' => "Claude Code took longer than {$limit} and was stopped.", 'text' => null];
         }
         $out = json_decode($result->output(), true);
 
         if (is_array($out) && ! ($out['is_error'] ?? false) && $result->successful()) {
-            return null;
+            return ['error' => null, 'text' => is_string($out['result'] ?? null) ? $out['result'] : null];
         }
         $reason = is_array($out) && filled($out['result'] ?? null)
             ? $out['result']
             : (trim($result->errorOutput()) ?: trim($result->output()));
 
-        return 'Claude Code stopped: '.str($reason ?: 'exit code '.$result->exitCode())->squish()->limit(300);
+        return [
+            'error' => 'Claude Code stopped: '.str($reason ?: 'exit code '.$result->exitCode())->squish()->limit(300),
+            'text' => null,
+        ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Mcp\Tools;
 
+use App\Assessment\AiUse;
 use App\Cv\CvExtraction;
 use App\Cv\KeywordSuggestions;
 use App\Models\Profile;
@@ -18,6 +19,9 @@ class GetCv extends Tool
 {
     public function handle(Request $request): Response
     {
+        if (AiUse::paused()) {
+            return Response::error(AiUse::PAUSED_FOR_AGENTS);
+        }
         $profile = Profile::current();
         $cv = $profile->activeCv;
         if (! $cv) {

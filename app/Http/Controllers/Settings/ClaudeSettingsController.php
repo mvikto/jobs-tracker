@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Assessment\AiUse;
 use App\Assessment\Assessments;
 use App\Assessment\ClaudeCodeCli;
 use App\Assessment\ClaudeModels;
@@ -81,6 +82,11 @@ class ClaudeSettingsController extends Controller
     /** Claude Code mode: start Claude Code on every waiting job now. */
     public function checkWaiting(): RedirectResponse
     {
+        if (AiUse::paused()) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(AiUse::PAUSED_MESSAGE)]);
+
+            return back();
+        }
         $n = Assessments::runInClaudeCode();
         Inertia::flash('toast', ['type' => $n ? 'success' : 'info', 'message' => $n
             ? __('Claude Code is checking :n waiting job(s). Results appear on the board as they are saved.', ['n' => $n])

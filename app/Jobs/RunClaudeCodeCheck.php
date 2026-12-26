@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Assessment\AiPaused;
 use App\Assessment\ClaudeCodeCli;
 use App\Enums\AssessmentStatus;
 use App\Mcp\Prompts\CheckJobs;
@@ -30,7 +31,11 @@ class RunClaudeCodeCheck implements ShouldQueue
             return; // an earlier run already checked them
         }
 
-        $error = $cli->run(CheckJobs::text($this->assessmentIds ? $ids : null), $this->model);
+        try {
+            $error = $cli->run(CheckJobs::text($this->assessmentIds ? $ids : null), $this->model);
+        } catch (AiPaused) {
+            return; // what is left stays marked; AiUse::resume() starts a new run for it
+        }
 
         // What is still waiting was not checked: say why on the job page, and let the owner try again.
         JobAssessment::whereIn('id', $ids)->where('status', AssessmentStatus::Waiting)->update([

@@ -1,7 +1,10 @@
 <?php
 
+use App\Http\Controllers\ActivityController;
+use App\Http\Controllers\AiUseController;
 use App\Http\Controllers\AtsCompanyController;
 use App\Http\Controllers\BoardController;
+use App\Http\Controllers\BoardRecheckController;
 use App\Http\Controllers\CvVersionController;
 use App\Http\Controllers\EmailCodeController;
 use App\Http\Controllers\GmailConnectionController;
@@ -29,6 +32,9 @@ Route::middleware('guest')->group(function () {
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::redirect('dashboard', '/board')->name('dashboard');
     Route::get('board', [BoardController::class, 'index'])->name('board');
+    Route::post('board/recheck', [BoardRecheckController::class, 'store'])->name('board.recheck');
+    Route::get('activity', [ActivityController::class, 'show'])->name('activity');
+    Route::put('ai-use', [AiUseController::class, 'update'])->name('ai-use.update');
     Route::patch('jobs/{jobPosting}/stage', [JobStageController::class, 'update'])->name('jobs.stage');
     Route::patch('jobs/{jobPosting}/step', [JobStepController::class, 'update'])->name('jobs.step');
     Route::post('jobs/{jobPosting}/undo-move', [JobRuleMoveController::class, 'undo'])->name('jobs.undo-move');

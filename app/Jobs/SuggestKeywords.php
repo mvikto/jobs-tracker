@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Assessment\AiPaused;
 use App\Assessment\ClaudeGateway;
 use App\Cv\KeywordSuggestions;
 use App\Enums\AssessmentMode;
@@ -36,8 +37,13 @@ class SuggestKeywords implements ShouldQueue
         if (! $version || $version->details === null || blank($settings->claude_api_key)) {
             return;
         }
-        $result = $gateway->structured($settings->claude_api_key, $settings->default_model, 'low',
-            KeywordSuggestions::INSTRUCTIONS, KeywordSuggestions::input($version, Profile::current()), KeywordSuggestions::schema());
+        try {
+            $result = $gateway->structured($settings->claude_api_key, $settings->default_model, 'low',
+                KeywordSuggestions::INSTRUCTIONS, KeywordSuggestions::input($version, Profile::current()),
+                KeywordSuggestions::schema());
+        } catch (AiPaused) {
+            return; // no suggestions yet; AiUse::resume() asks again
+        }
         if (is_array($result['data'] ?? null)) {
             KeywordSuggestions::save($version, $result['data']);
         }

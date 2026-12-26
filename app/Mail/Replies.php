@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Assessment\AiUse;
 use App\Enums\AssessmentMode;
 use App\Enums\MailStatus;
 use App\Jobs\ClassifyReply;
@@ -36,14 +37,15 @@ final class Replies
 
     /**
      * Claude Code mode: starts Claude Code on this machine to sort the waiting replies, as if the owner had typed the
-     * command. They show as "being read" until the run saves a verdict or gives up.
+     * command. They show as "being read" until the run saves a verdict or gives up. While AI use is paused they are
+     * only marked: the run starts when the owner resumes (AiUse::resume).
      *
      * @return int how many replies it was started for
      */
     public static function sortInClaudeCode(): int
     {
         $count = MailMessage::where('status', MailStatus::Waiting)->update(['run_requested_at' => now(), 'error' => null]);
-        if ($count > 0) {
+        if ($count > 0 && ! AiUse::paused()) {
             RunClaudeCodeReplies::dispatch();
         }
 
