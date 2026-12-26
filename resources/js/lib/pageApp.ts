@@ -78,8 +78,12 @@ const createApp = () => {
 
     return {
         /** setInterval as the script sees it: one it forgot to stop would run on after the page was left. */
-        setInterval: (...of: Parameters<typeof window.setInterval>) => {
-            const timer = window.setInterval(...of);
+        setInterval: (
+            fn: (...args: unknown[]) => void,
+            ms?: number,
+            ...args: unknown[]
+        ) => {
+            const timer = window.setInterval(fn, ms, ...args);
             cleanup(() => window.clearInterval(timer));
 
             return timer;
@@ -150,12 +154,9 @@ const createApp = () => {
 };
 
 type App = ReturnType<typeof createApp>;
-const compile = (js: string) =>
-    new Function(
-        'app',
-        'setInterval',
-        `return (async () => {\n${js}\n})()`,
-    ) as (app: App['app'], setInterval: App['setInterval']) => Promise<unknown>;
+const AsyncFunction = (async () => {}).constructor as new (
+    ...source: string[]
+) => (app: App['app'], setInterval: App['setInterval']) => Promise<unknown>;
 
 /** Runs a script on this page and returns what stops it. A mistake in it is shown, and leaves the page alone. */
 export const runScript = ({
@@ -169,7 +170,8 @@ export const runScript = ({
         toast.error(`“${title}” hit a mistake: ${why}. Ask Clippy to fix it.`);
     };
     try {
-        compile(js ?? '')(app, setInterval).then((result) => {
+        const run = new AsyncFunction('app', 'setInterval', js ?? '');
+        run(app, setInterval).then((result) => {
             if (typeof result === 'function') {
                 app.cleanup(result as () => void);
             }
