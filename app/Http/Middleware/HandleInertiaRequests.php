@@ -55,8 +55,8 @@ class HandleInertiaRequests extends Middleware
             // What Clippy changed on the pages. Not on the page that lists these changes: it must always work.
             'pageChanges' => fn () => $request->user() === null || $request->routeIs('appearance.edit')
                 ? [] : PageChange::applied($request->user())->get()->map(PageCoder::row(...)),
-            // Pinned open. Not pinned (the default): the side panel comes out when the pointer is at the left edge.
-            'sidebarOpen' => $request->cookie('sidebar_state') === 'true',
+            // Pinned open, until the owner unpins it: then the side panel comes out with the pointer at the left edge.
+            'sidebarOpen' => $request->cookie('sidebar_state') !== 'false',
         ];
     }
 }

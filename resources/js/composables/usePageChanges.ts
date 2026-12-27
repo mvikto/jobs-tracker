@@ -8,6 +8,7 @@ import type { PageChange } from '@/lib/pageApp';
 import { runScript } from '@/lib/pageApp';
 import { createGuard, readNotes } from '@/lib/scriptGuard';
 import { board } from '@/routes';
+import { edit as appearance } from '@/routes/appearance';
 import { update } from '@/routes/page-changes';
 
 /** Where the changes are listed. None applies there. */
@@ -27,6 +28,9 @@ export const refreshPageChanges = () => {
 
 /** A script ran since the app was loaded. It may have left anything behind; only a new page is surely without it. */
 let ran = false;
+/** Whatever a script did without `app` ends only with the page. Other windows on the desktop may hold unsaved text. */
+const mustLeave = () =>
+    ran && !framed && !document.querySelector('[data-window] > iframe');
 export const reloadAfterScripts = () => {
     if (ran) window.location.reload();
 };
@@ -114,8 +118,7 @@ export function usePageChanges() {
             running.delete(id);
             stop();
         }
-        // Whatever a script did without `app` ends only with the page. Windows on the desktop may hold unsaved text.
-        if (away && ran && !framed && window.length === 0) {
+        if (away && mustLeave()) {
             window.location.reload();
 
             return;
@@ -172,6 +175,18 @@ export function usePageChanges() {
     watch(() => [page.component, page.url], apply, { flush: 'post' });
     const asked = new Set<string>();
     const forget = [
+        // The list needs a page without scripts, so it is opened as a new one at once. Else it would be drawn twice:
+        // here, and again by the reload in apply().
+        router.on('before', ({ detail: { visit } }) => {
+            const { method, only, prefetch, url } = visit;
+            if (url.pathname !== appearance().url || page.component === LIST)
+                return;
+            if (method !== 'get' || only.length || prefetch) return;
+            if (!mustLeave()) return;
+            window.location.assign(url.href);
+
+            return false;
+        }),
         router.on('start', ({ detail: { visit } }) => {
             const { id, only } = visit;
             if (!only.length || only.includes('pageChanges')) asked.add(id);

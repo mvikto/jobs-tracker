@@ -144,6 +144,20 @@ html.win95 [data-slot='sidebar-inset'] {
         left: var(--sidebar-width);
     }
 
+    /* Until the scripts are up: where the window was left, and room for its three buttons. */
+    html.win95[data-w95-place] [data-slot='sidebar-inset']:not([data-window]) {
+        inset: var(--w95-y) auto auto var(--w95-x) !important; /* also beside a pinned panel */
+        width: var(--w95-w);
+        height: var(--w95-h);
+    }
+
+    html.win95:not(.framed)
+        [data-slot='sidebar-inset']:not([data-window])
+        > [data-slot='page-header'] {
+        padding-right: 67px;
+    }
+
+    html.win95[data-w95-place] [data-slot='sidebar-inset']:not([data-window]),
     html.win95 [data-window][data-floating] {
         right: auto;
         bottom: auto;

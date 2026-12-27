@@ -150,6 +150,12 @@ const usual = (nth = 0): Rect => {
 const mainWindow = () =>
     document.querySelector<HTMLElement>("[data-slot='sidebar-inset']");
 const mainMaximized = computed(() => shape.value.maximized);
+/** For the next time the app is loaded: app.blade.php puts the window there before anything is drawn. */
+const remember = (rect: Rect | null) => {
+    if (!rect) return localStorage.removeItem('win95-place');
+    const screen = `${window.innerWidth}x${window.innerHeight}`;
+    localStorage.setItem('win95-place', JSON.stringify({ screen, ...rect }));
+};
 const arrange = () => {
     const el = mainWindow();
     if (!el) return;
@@ -167,8 +173,12 @@ const arrange = () => {
     el.toggleAttribute('data-maximized', mainMaximized.value);
     el.toggleAttribute('data-minimized', minimized.value || closed.value);
     el.style.zIndex = String(depth(MAIN));
-    if (mainMaximized.value) releaseWindow(el);
-    else placeWindow(el, fitRect(shape.value.rect ?? usual(), desk()));
+    const rect = mainMaximized.value
+        ? null
+        : fitRect(shape.value.rect ?? usual(), desk());
+    if (rect) placeWindow(el, rect);
+    else releaseWindow(el);
+    remember(rect);
 };
 watch([shape, isMobile, minimized, closed, front, order, left], arrange, {
     flush: 'post',
@@ -457,6 +467,7 @@ onMounted(() => {
     ready.value = true;
     wide.value = !isMobile.value;
     arrange();
+    delete document.documentElement.dataset.w95Place; // from here on arrange() does it
     tick();
 });
 watch(isMobile, (small) => (wide.value ||= !small));

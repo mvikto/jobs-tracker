@@ -22,6 +22,20 @@
                         document.documentElement.classList.add('dark');
                     }
                 }
+
+                {{-- The window of the Windows 95 desktop starts where it was left, see Desktop95.vue --}}
+                if (appearance === 'win95' && !window.frameElement) {
+                    try {
+                        const place = JSON.parse(localStorage.getItem('win95-place'));
+                        if (place?.screen === `${window.innerWidth}x${window.innerHeight}`) {
+                            const { dataset, style } = document.documentElement;
+                            dataset.w95Place = '';
+                            for (const key of ['x', 'y', 'w', 'h']) {
+                                style.setProperty(`--w95-${key}`, `${Number(place[key])}px`);
+                            }
+                        }
+                    } catch {}
+                }
             })();
         </script>
 

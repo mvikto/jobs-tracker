@@ -224,6 +224,14 @@
         @apply bg-background text-foreground accent-primary;
     }
 
+    /* Tailwind leaves buttons the arrow. Here everything that can be pressed shows the hand, as links do. */
+    :is(button, select, summary):not(:disabled),
+    [role='button']:not([aria-disabled='true']),
+    label:has(:is(input[type='checkbox'], input[type='radio']):not(:disabled)),
+    :is(input[type='checkbox'], input[type='radio']):not(:disabled) {
+        cursor: pointer;
+    }
+
     /* Native ticks sit on the same grid as the text beside them on every page. */
     input[type='checkbox'],
     input[type='radio'] {

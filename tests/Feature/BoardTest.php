@@ -40,6 +40,12 @@ it('sends the dashboard to the board', function () {
     $this->get('/dashboard')->assertRedirect('/board');
 });
 
+it('starts with the side panel pinned, until the owner unpins it', function () {
+    $this->get('/board')->assertInertia(fn (Assert $page) => $page->where('sidebarOpen', true));
+    $this->withUnencryptedCookie('sidebar_state', 'false')->get('/board')
+        ->assertInertia(fn (Assert $page) => $page->where('sidebarOpen', false));
+});
+
 it('groups jobs by stage and orders the inbox by eligibility then score', function () {
     $unassessed = jobWith(null, null);
     $unclear = jobWith('unclear', 95);
