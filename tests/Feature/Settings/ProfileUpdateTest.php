@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Settings;
 
+use App\Auth\CodeMail;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class ProfileUpdateTest extends TestCase
@@ -25,8 +27,11 @@ class ProfileUpdateTest extends TestCase
     {
         $user = User::factory()->create();
 
+        Mail::fake();
+
         $response = $this
             ->actingAs($user)
+            ->withSession(['auth.password_confirmed_at' => time()])
             ->patch(route('profile.update'), [
                 'name' => 'Test User',
                 'email' => 'test@example.com',
@@ -36,24 +41,33 @@ class ProfileUpdateTest extends TestCase
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('profile.edit'));
 
+        $old = $user->email;
         $user->refresh();
 
         $this->assertSame('Test User', $user->name);
-        $this->assertSame('test@example.com', $user->email);
-        $this->assertNull($user->email_verified_at);
+        $this->assertSame($old, $user->email); // until the code sent to the new address is typed in
+
+        $this->post(route('profile.email'), ['code' => Mail::sent(CodeMail::class)->last()->code])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('test@example.com', $user->refresh()->email);
+        $this->assertNotNull($user->email_verified_at);
     }
 
     public function test_email_is_stored_in_lowercase_so_the_user_can_still_log_in()
     {
         $user = User::factory()->create();
 
+        Mail::fake();
+
         $this
             ->actingAs($user)
+            ->withSession(['auth.password_confirmed_at' => time()])
             ->patch(route('profile.update'), [
                 'name' => 'Test User',
                 'email' => 'Test@Example.com',
             ])
             ->assertSessionHasNoErrors();
+        $this->post(route('profile.email'), ['code' => Mail::sent(CodeMail::class)->last()->code]);
 
         $this->assertSame('test@example.com', $user->refresh()->email);
 

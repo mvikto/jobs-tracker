@@ -21,6 +21,8 @@ class EmailCode
 
     public const CONFIRM = 'confirm';
 
+    public const CHANGE_EMAIL = 'change-email';
+
     public const MINUTES = 10;
 
     public const TRIES = 5;
