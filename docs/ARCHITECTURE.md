@@ -214,9 +214,10 @@ tools, because posting text is untrusted.
 
 ### Clippy, and what he may change
 
-[`AnswerClippy`](../app/Jobs/AnswerClippy.php) asks Claude for an answer, knowing the board. When the owner asked for a
-change to a page, a second, separate call writes CSS or a script for it
-([`PageCoder`](../app/Clippy/PageCoder.php)). What it writes runs in the owner's browser, so that call never sees text
+[`AnswerClippy`](../app/Jobs/AnswerClippy.php) asks Claude for an answer, knowing the board and the words of the page the
+owner has open ([`pageText`](../resources/js/lib/pageText.ts)): its texts, hints and kinds of fields, never what was
+typed into them or what stands inside `data-private`. When the owner asked for a change to a page, a second, separate
+call writes CSS or a script for it ([`PageCoder`](../app/Clippy/PageCoder.php)). What it writes runs in the owner's browser, so that call never sees text
 from job boards or emails: only the owner's own messages, the changes that are switched on, the page's Vue source and
 an outline of its elements without their text ([`pageOutline`](../resources/js/lib/pageOutline.ts)).
 

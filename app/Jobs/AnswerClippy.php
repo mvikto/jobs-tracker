@@ -13,12 +13,13 @@ use App\Clippy\PageCoder;
 use App\Enums\AssessmentMode;
 use App\Models\AppSetting;
 use App\Models\ClippyMessage;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Throwable;
 
 /** Writes one answer of Clippy. On its own queue, so a chat never waits behind a long run of job checks. */
-class AnswerClippy implements ShouldQueue
+class AnswerClippy implements ShouldBeEncrypted, ShouldQueue
 {
     use Queueable;
 
@@ -42,7 +43,12 @@ class AnswerClippy implements ShouldQueue
     private const TOO_LONG = 'That change got too long to finish, so I left the page as it is. '
         .'Ask me for a simpler version.';
 
-    public function __construct(public int $messageId)
+    /**
+     * @param  string|null  $seen  the words of the page the owner has open: resources/js/lib/pageText.ts. They may be
+     *                             private and may come from strangers, so they are not kept in the chat, and only
+     *                             talk() gets them, never change().
+     */
+    public function __construct(public int $messageId, public ?string $seen = null)
     {
         $this->onQueue(self::QUEUE);
     }
@@ -93,7 +99,7 @@ class AnswerClippy implements ShouldQueue
     }
 
     /**
-     * What Clippy says, knowing the board.
+     * What Clippy says, knowing the board and the page in front of the owner.
      *
      * @return array{string|null, string|null} the answer, and what went wrong
      *
@@ -104,13 +110,13 @@ class AnswerClippy implements ShouldQueue
         $settings = AppSetting::current();
         if ($settings->assessment_mode === AssessmentMode::ClaudeCode) {
             $asked = Clippy::transcript($answer->user, $answer->id);
-            $result = $cli->ask($asked, Clippy::system(), $settings->default_model,
+            $result = $cli->ask($asked, Clippy::system($this->seen), $settings->default_model,
                 eachSecond: fn () => $this->ensureWanted($answer));
 
             return [$result['text'], $result['error']];
         }
         $result = $gateway->chat((string) $settings->claude_api_key, $settings->default_model,
-            Clippy::system(), Clippy::conversation($answer->user, $answer->id), Clippy::schema());
+            Clippy::system($this->seen), Clippy::conversation($answer->user, $answer->id), Clippy::schema());
 
         return [$result['text'], match ($result['stop_reason']) {
             'end_turn' => null,

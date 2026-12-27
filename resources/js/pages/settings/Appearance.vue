@@ -100,7 +100,9 @@ const toggleClippy = () =>
                 <span class="block text-muted-foreground"
                     >A paperclip that chats with you and changes the pages for
                     you, through your Claude connection. It uses tokens only
-                    when you write to it. Drag it wherever you like.</span
+                    when you write to it, and then also reads the page you are
+                    on, but never what you typed into its fields. Drag it
+                    wherever you like.</span
                 ></span
             >
         </label>

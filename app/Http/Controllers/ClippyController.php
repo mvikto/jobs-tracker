@@ -33,6 +33,7 @@ class ClippyController extends Controller
             'text' => ['required', 'string', 'max:'.self::MAX_LENGTH],
             'page' => ['nullable', 'string', 'max:100'],
             'outline' => ['nullable', 'string', 'max:20000'],
+            'seen' => ['nullable', 'string', 'max:12000'],
         ]);
         $text = trim($sent['text']);
         // The page in front of the owner, for changing it; without one Clippy can only talk.
@@ -58,7 +59,7 @@ class ClippyController extends Controller
             'page' => $page,
             'outline' => $page === null ? null : ($sent['outline'] ?? ''),
         ]);
-        AnswerClippy::dispatch($answer->id);
+        AnswerClippy::dispatch($answer->id, $sent['seen'] ?? null);
 
         return $this->chat($request);
     }

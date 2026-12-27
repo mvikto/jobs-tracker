@@ -27,6 +27,7 @@ import { frontPage, tell } from '@/lib/framed';
 import type { PageChange } from '@/lib/pageApp';
 import { placeOf } from '@/lib/pageApp';
 import { outlineOf } from '@/lib/pageOutline';
+import { textOf } from '@/lib/pageText';
 import { edit as claudeSettings } from '@/routes/claude-settings';
 import { destroy, index, store, toggle } from '@/routes/clippy';
 import { run } from '@/routes/page-changes';
@@ -67,7 +68,7 @@ const panel = useTemplateRef('panel');
 
 const ideas = [
     'Which job should I apply to first?',
-    'What should I ask in an interview?',
+    'What can I do on this page?',
     'Make the job cards more compact',
 ];
 
@@ -223,6 +224,13 @@ onBeforeUnmount(() => clearTimeout(timer));
 const pageOf = (shown: Window): string | null =>
     shown.document.documentElement.dataset.page ?? null;
 
+/** The title and the words of the page there, so that he can explain it. */
+const seenOn = ({ document: shown }: Window) => {
+    const main = shown.querySelector('[data-slot=sidebar-inset]');
+
+    return `${shown.title.slice(0, 200)}\n${main ? textOf(main) : ''}`;
+};
+
 const send = async (text = draft.value) => {
     if (!text.trim() || sending.value || waiting.value || blocked.value) return;
     sending.value = true;
@@ -240,6 +248,7 @@ const send = async (text = draft.value) => {
                         '[data-slot=sidebar-wrapper]',
                     ) ?? front.document.body,
                 ),
+                seen: seenOn(front),
             }),
         );
         draft.value = '';
