@@ -6,6 +6,7 @@ use App\Discovery\Boards\Arbeitnow;
 use App\Discovery\Boards\Ashby;
 use App\Discovery\Boards\FourDayWeek;
 use App\Discovery\Boards\Greenhouse;
+use App\Discovery\Boards\HackerNews;
 use App\Discovery\Boards\Himalayas;
 use App\Discovery\Boards\Jobicy;
 use App\Discovery\Boards\RemoteOk;
@@ -18,7 +19,7 @@ final class Boards
     /** @var list<class-string<Board>> */
     private const CLASSES = [
         Himalayas::class, Remotive::class, RemoteOk::class, Arbeitnow::class, FourDayWeek::class, Jobicy::class,
-        WeWorkRemotely::class, Greenhouse::class, Ashby::class,
+        WeWorkRemotely::class, HackerNews::class, Greenhouse::class, Ashby::class,
     ];
 
     /** @return array<string, Board> keyed by board key */
