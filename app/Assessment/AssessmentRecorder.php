@@ -3,12 +3,14 @@
 namespace App\Assessment;
 
 use App\Board\StageRules;
+use App\Discovery\Countries;
 use App\Enums\AssessmentStatus;
 use App\Enums\Eligibility;
 use App\Enums\SkipReason;
 use App\Location\LocationCheck;
 use App\Models\Company;
 use App\Models\JobAssessment;
+use App\Models\JobPosting;
 use App\Models\Profile;
 
 /**
@@ -23,7 +25,7 @@ class AssessmentRecorder
     {
         $job = $assessment->jobPosting;
         $profile = Profile::current();
-        $eligibility = Eligibility::tryFrom($data['eligibility']['verdict'] ?? '') ?? Eligibility::Unclear;
+        [$eligibility, $data['eligibility_cap']] = self::eligibility($data, $job, $profile);
 
         $data['requirements'] = FitScore::requirements($data['requirements'] ?? null);
         $data['fit'] = FitScore::compute($data);
@@ -64,6 +66,26 @@ class AssessmentRecorder
                 'learned_at' => now(),
             ]);
         }
+    }
+
+    /**
+     * Claude's verdict, capped at "unclear" when the board limits the job to countries the owner can neither work
+     * from nor relocate to (a target region let it through) and Claude only inferred "likely" from the posting. An
+     * "eligible" verdict quotes the posting outright, so it stands.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{0: Eligibility, 1: string|null} the verdict and, when capped, why
+     */
+    public static function eligibility(array $data, ?JobPosting $job, Profile $profile): array
+    {
+        $verdict = Eligibility::tryFrom($data['eligibility']['verdict'] ?? '') ?? Eligibility::Unclear;
+        $allowed = $job->allowed_countries ?? [];
+        if ($verdict !== Eligibility::Likely || Countries::allows($allowed, $profile->workCountries()) !== false) {
+            return [$verdict, null];
+        }
+
+        return [Eligibility::Unclear, 'The board limits this job to '.implode(', ', $allowed).'. Claude thought it '
+            .'likely anyway, but only by inference: '.($data['eligibility']['reason'] ?? '')];
     }
 
     /**
